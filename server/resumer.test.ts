@@ -108,6 +108,8 @@ interface FakeOptions {
   listError?: Error;
   /** Thrown by an agent read, an agent send, a workspace read or a timeline read. Mutable after setup. */
   refreshError?: Error;
+  /** Paseo's project name per agent id, as the agent list carries it. */
+  projects?: Record<string, string>;
   sendError?: Error;
   workspaceError?: Error;
   timelineError?: Error;
@@ -150,7 +152,7 @@ function fakePaseo(agents: Map<string, Partial<PaseoAgent>>, options: FakeOption
         return {
           entries: [...agents]
             .filter(([agentId]) => query.filter?.includeBackground || !options.backgroundAgents?.includes(agentId))
-            .map(([agentId, agent]) => ({ agent: snapshot(agentId, agent), project: null }))
+            .map(([agentId, agent]) => ({ agent: snapshot(agentId, agent), project: options.projects?.[agentId] ? { projectName: options.projects[agentId] } : null }))
             .filter((entry) => query.filter?.statuses?.includes(entry.agent.status) ?? true),
           pageInfo: { nextCursor: null, prevCursor: null, hasMore: false },
         };
@@ -622,6 +624,14 @@ test("a choice survives the startup prune when its agent cannot be read", async 
   const resumer = createResumer({ store, history, now: () => clock, readSubscription: fake.readSubscription, choices });
   await resumer.attach(fake.api).catch(() => undefined);
   assert.equal(await choices.get("m1"), "off");
+});
+
+test("the overview takes a lane-less agent's project from the agent list", async () => {
+  const fake = fakePaseo(new Map([["p", { provider: "claude", status: "idle" }], ["l", { provider: "claude", status: "idle", labels: { lane: "b" } }]] as Array<[string, Partial<PaseoAgent>]>), { projects: { p: "app", l: "ignored" } });
+  const resumer = createResumer({ store, history, now: () => new Date("2026-10-06T03:00:00.000Z"), readSubscription: fake.readSubscription });
+  await resumer.attach(fake.api);
+  const rows = await resumer.overview(fake.api);
+  assert.deepEqual(rows.map((row) => [row.agentId, row.project]), [["p", "app"], ["l", undefined]]);
 });
 
 test("the overview leaves out subagents, providers that are off, and background agents while those are off", async () => {

@@ -9,7 +9,7 @@ test("agents group by lane, with the effort in the title, and lane-less agents g
   assert.deepEqual(groups.map((g) => [g.title, g.match, g.rows.map((r) => r.agentId)]), [
     ["Lane b · redesign", "effort=redesign,lane=b", ["a", "b"]],
     ["Lane h", "lane=h", ["c"]],
-    ["Other", undefined, ["d"]],
+    ["No project", undefined, ["d"]],
   ]);
 });
 
@@ -65,7 +65,7 @@ test("agents with no lane are grouped by project, lane agents are unaffected, an
     ["Lane b", "lane=b", ["l"]],
     ["app", undefined, ["p1", "p2"]],
     ["site", undefined, ["q"]],
-    ["Other", undefined, ["n"]],
+    ["No project", undefined, ["n"]],
   ]);
   assert.equal(laneState(groups[1]!, []).on, 2);
   assert.equal(laneState(groups[2]!, []).on, 0);

@@ -71,7 +71,7 @@ export function groupLanes<Row extends LaneRow>(rows: readonly Row[]): LaneGroup
   }
   const byTitle = (a: LaneGroup<Row>, b: LaneGroup<Row>) => a.title.localeCompare(b.title);
   const sorted = [...[...groups.values()].sort(byTitle), ...[...projects.values()].sort(byTitle)];
-  return other.length ? [...sorted, { key: "other", title: "Other", rows: other }] : sorted;
+  return other.length ? [...sorted, { key: "other", title: "No project", rows: other }] : sorted;
 }
 
 /** `lane=b` and `effort=x,lane=b` are the rules the dashboard writes; anything else is an advanced rule. */
