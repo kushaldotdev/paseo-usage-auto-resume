@@ -10,6 +10,7 @@ All notable user-facing changes to Usage Auto Resume are documented in this file
 - Added **Start new resumes switched off**, so a new limit resume shows its time in the list, stays listed past it, and continues at once when you switch it on
 
 - Added one global **Auto-resume all agents** switch at the top of the Auto Resume screen (the same value as **Auto-resume by default** in settings; it applies live to waiting resumes that follow the default)
+- Added lane switches on the Auto Resume screen: agents are grouped by lane with an On / Off / Default per lane (it writes the matching rule), and the rules text editor moved there as a collapsed **Advanced rules** section; settings now point to the screen
 - Added **If the limit hits now** on the Auto Resume screen (which agents would resume and why, with the thread choice inline) and an "N on" count beside the global switch in the sidebar row
 - Added **Choose ahead of time**: per-lane rules in settings and an On / Off / Default choice on an agent's Auto Resume button decide whether a new resume starts on or off, and the list shows why
 

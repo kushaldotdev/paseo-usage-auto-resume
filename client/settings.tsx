@@ -7,11 +7,12 @@ import { DEFAULT_CONTINUE_PROMPT } from "../shared/prompt";
 import { listProvidersRpc, listScheduledRpc, type DiscoveredProvider } from "../shared/rpc";
 import { isProviderOn, PROMPT_MAX_CHARS, providerSettings, ProviderSettingsSchema, resumeSettings, ResumeSettingsSchema, switchProvider, USAGE_SOURCES } from "../shared/settings";
 import { filled, outlined } from "./button-styles";
-import { charactersLeft, gatewaysFromText, promptToSave, rulesFromText, rulesToText, providerHint, sortProviders } from "./format";
+import { charactersLeft, gatewaysFromText, promptToSave, providerHint, sortProviders } from "./format";
 import { jobsQueryKey } from "./query-keys";
 import type { SaveFailure } from "./save-failure";
 import { accentText, bodyText, dangerText, headingText, inputText, mutedText } from "./text-styles";
 import { Toggle } from "./toggle";
+import { SaveFailureNote } from "./save-failure-note";
 import { useSaveFeedback, type SaveFeedback } from "./use-save-feedback";
 
 type ReadySettings = Extract<SettingsState<typeof ProviderSettingsSchema>, { status: "ready" }>;
@@ -24,24 +25,6 @@ const OVERLOAD_RETRY_INFO = "If a turn fails because the provider is busy, retry
 const OVERLOAD_RETRY_FINE = "Claude, Codex and Antigravity only. Usage limits are checked first.";
 /** View accepts pointer events on web; the installed React Native types do not list them yet. */
 const HoverView = View as ComponentType<ComponentProps<typeof View> & { onPointerEnter?: () => void; onPointerLeave?: () => void }>;
-
-/** The failed save's message beside its control. Not a live region: the toast already announces it. */
-function SaveFailureNote({ failure, feedback, saving, colors }: { failure: SaveFailure | null; feedback: SaveFeedback; saving: boolean; colors: Theme["colors"] }) {
-  if (!failure) return null;
-  return (
-    <View style={{ gap: 8, paddingHorizontal: 4, flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
-      <Text style={[dangerText(colors), { flex: 1, minWidth: 200 }]}>{failure.message}</Text>
-      {failure.reload ? (
-        <Pressable
-          accessibilityRole="button" accessibilityLabel="Reload" accessibilityState={{ disabled: saving }} disabled={saving}
-          onPress={() => void feedback.reload()} style={({ pressed }) => outlined(colors, pressed, saving)}
-        >
-          <Text style={bodyText(colors)}>Reload</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
 
 function ProviderSwitches({ settings, host, theme, feedback }: { settings: ReadySettings; feedback: SaveFeedback } & Pick<PluginSurfaceProps, "host" | "theme">) {
   const listProviders = useRpc(listProvidersRpc);
@@ -131,7 +114,7 @@ function ProviderSwitches({ settings, host, theme, feedback }: { settings: Ready
         </SettingsCard>
         <SaveFailureNote failure={feedback.failureFor("start-off")} feedback={feedback} saving={settings.saving} colors={theme.colors} />
       </SettingsSection>
-      <RulesEditor settings={settings} theme={theme} feedback={feedback} />
+      <Text style={mutedText(theme.colors)}>Lane and thread switches are on the Auto Resume screen.</Text>
       <GatewayEditor settings={settings} theme={theme} feedback={feedback} />
       {USAGE_SOURCES.map((cli) => {
         const rows = sortProviders(providers.data.filter((provider) => provider.cli === cli));
@@ -158,58 +141,6 @@ function ProviderSwitches({ settings, host, theme, feedback }: { settings: Ready
         );
       })}
     </>
-  );
-}
-
-/** Per-lane rules for how a new resume starts: one `label=value[,label=value] on|off` per line, first match wins. */
-function RulesEditor({ settings, theme, feedback }: { settings: ReadySettings; theme: Theme; feedback: SaveFeedback }) {
-  const toast = useToast();
-  const { colors } = theme;
-  const saved = rulesToText(settings.values.resumeRules);
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? saved;
-  const { rules, invalid } = rulesFromText(text);
-  const canSave = rulesToText(rules) !== saved && invalid.length === 0 && !settings.saving;
-  const save = () =>
-    void feedback.run("rules", { kind: "named", name: "resume rules" }, () => settings.save({ ...settings.values, resumeRules: rules }, settings.revision)).then((ok) => {
-      if (!ok) return;
-      setDraft(null);
-      toast.show("Resume rules saved", { variant: "success" });
-    });
-  return (
-    <SettingsSection title="Choose ahead of time">
-      <SettingsCard>
-        <TextInput
-          accessibilityLabel="Resume rules"
-          multiline
-          numberOfLines={4}
-          value={text}
-          onChangeText={setDraft}
-          editable={!settings.saving}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder={"lane=b on\neffort=retro,lane=h on"}
-          placeholderTextColor={colors.foregroundMuted}
-          textAlignVertical="top"
-          style={{ ...inputText(colors), minHeight: 96, maxHeight: 240, paddingVertical: 12, paddingHorizontal: 16 }}
-        />
-        <View style={{ gap: 12, paddingVertical: 12, paddingHorizontal: 16 }}>
-          <Text accessibilityLiveRegion="polite" style={invalid.length ? dangerText(colors) : mutedText(colors)}>
-            {invalid.length ? `Not a rule (use label=value on|off): ${invalid.join("; ")}` : "One rule per line: agent labels that must all match, then on or off. The first matching rule decides how a new resume starts; a choice made for the thread comes first. Waiting resumes that follow a rule or the default update at once; one you switched or re-timed yourself keeps its switch."}
-          </Text>
-          <SaveFailureNote failure={feedback.failureFor("rules")} feedback={feedback} saving={settings.saving} colors={colors} />
-          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-            <Pressable
-              accessibilityRole="button" accessibilityLabel="Save rules" accessibilityState={{ disabled: !canSave, busy: settings.saving }}
-              disabled={!canSave} onPress={save} style={({ pressed }) => filled(colors, pressed, !canSave)}
-            >
-              {settings.saving ? <ActivityIndicator size="small" color={colors.accentForeground} /> : null}
-              <Text style={accentText(colors)}>Save</Text>
-            </Pressable>
-          </View>
-        </View>
-      </SettingsCard>
-    </SettingsSection>
   );
 }
 
