@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { createJobStore } from "./store";
+import { createChoiceStore } from "./choices";
 
 let dir: string;
 
@@ -60,4 +61,21 @@ test("the held mark of a start-off reservation survives a reload", async () => {
   const path = join(dir, "jobs.json");
   await createJobStore(path).update("a1", () => ({ ...row("a1"), enabled: false, held: true as const }));
   assert.equal((await createJobStore(path).list())[0]?.held, true);
+});
+
+test("a thread choice survives a reload, and default removes it", async () => {
+  const path = join(dir, "choices.json");
+  await createChoiceStore(path).set("a1", "off");
+  await createChoiceStore(path).set("a2", "on");
+  assert.equal(await createChoiceStore(path).get("a1"), "off");
+  assert.equal(await createChoiceStore(path).get("a2"), "on");
+  await createChoiceStore(path).set("a1", undefined);
+  assert.equal(await createChoiceStore(path).get("a1"), undefined);
+  assert.equal(await createChoiceStore(join(dir, "none.json")).get("a1"), undefined);
+});
+
+test("a start reason survives a reload", async () => {
+  const path = join(dir, "jobs.json");
+  await createJobStore(path).update("a1", () => ({ ...row("a1"), startReason: "rule: lane=b" }));
+  assert.equal((await createJobStore(path).list())[0]?.startReason, "rule: lane=b");
 });

@@ -36,6 +36,8 @@ export const ScheduledJobSchema = z.object({
   enabled: z.boolean(),
   /** Created switched off by the start-off setting: past its time it waits for the user instead of being skipped. */
   held: z.boolean().optional(),
+  /** Why the reservation started on or off: `thread`, `rule: lane=b` or `default`; absent on older rows. */
+  startReason: z.string().optional(),
   /** The continue is being delivered right now. */
   sending: z.boolean(),
   /** This row's time is a status check, not a promised continue. */
@@ -99,6 +101,29 @@ export const setNoteRpc = defineRpc({
   /** An empty or blank note removes it. `id` is the reservation the screen showed, wherever it has moved. */
   input: z.object({ agentId: z.string(), id: z.string(), note: z.string().max(NOTE_MAX_CHARS) }),
   output: SetNoteResultSchema,
+});
+
+export const ThreadChoiceSchema = z.enum(["on", "off", "default"]);
+
+export const threadChoiceRpc = defineRpc({
+  name: "auto-resume.thread-choice",
+  /** Reads the agent's own choice before it stops. */
+  input: z.object({ agentId: z.string() }),
+  output: z.object({ choice: ThreadChoiceSchema }),
+});
+
+export const listAgentsRpc = defineRpc({
+  name: "auto-resume.agents",
+  input: z.object({}),
+  /** Resumable agents (not archived, not subagents) with their own start choice, so each can get a composer button before it stops. */
+  output: z.object({ agents: z.array(z.object({ agentId: z.string(), workspaceId: z.string().nullable(), choice: ThreadChoiceSchema })) }),
+});
+
+export const setThreadChoiceRpc = defineRpc({
+  name: "auto-resume.set-thread-choice",
+  /** `default` removes the agent's own choice, so the rules and the global setting decide. */
+  input: z.object({ agentId: z.string(), choice: ThreadChoiceSchema }),
+  output: z.object({ choice: ThreadChoiceSchema }),
 });
 
 export const setAllEnabledRpc = defineRpc({

@@ -8,6 +8,7 @@ import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { PluginHookEvents, PluginTurnOutcome } from "@getpaseo/plugin/server";
 import { CONTINUE_PROMPT, createResumer, type ResumerApi } from "./resumer";
 import { createJobStore, type JobStore } from "./store";
+import { createChoiceStore } from "./choices";
 import { pinOf } from "./test-pins";
 import { createHistoryStore, type HistoryStore } from "./history";
 import { DEFAULT_PROVIDER_SETTINGS, DEFAULT_RESUME_SETTINGS, type ProviderSettings, type ResumeSettings } from "../shared/settings";
@@ -432,6 +433,111 @@ test("a reservation the user switched off is still skipped at its time", async (
   await resumer.tick();
   assert.deepEqual(await store.list(), []);
   assert.deepEqual(sent, []);
+});
+
+async function startsFor(labels: Record<string, string>, settings: Partial<ProviderSettings>, thread?: "on" | "off") {
+  const choices = createChoiceStore(join(dir, "choices.json"));
+  if (thread) await choices.set("m1", thread);
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, ...settings });
+  const fake = fakePaseo(new Map([["m1", { provider: "claude", labels } as Partial<PaseoAgent>]]), { readSettings });
+  const resumer = createResumer({ store, history, now: () => clock, readSettings, readSubscription: fake.readSubscription, choices });
+  await resumer.attach(fake.api);
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  const [row] = await store.list();
+  return { row, resumer, api: fake.api };
+}
+
+test("a new reservation starts by thread choice, else the first matching lane rule, else the global setting", async () => {
+  const rules = [{ match: "lane=b", state: "on" as const }, { match: "effort=x,lane=h", state: "off" as const }];
+  const off = { startSwitchedOff: true, resumeRules: rules };
+  // Global setting only.
+  let r = (await startsFor({ lane: "z" }, off)).row;
+  assert.deepEqual([r?.enabled, r?.startReason], [false, "default"]);
+  await store.update("m1", () => null);
+  // A rule beats the global setting (lane b is on although new resumes start off).
+  r = (await startsFor({ lane: "b" }, off)).row;
+  assert.deepEqual([r?.enabled, r?.startReason], [true, "rule: lane=b"]);
+  await store.update("m1", () => null);
+  // The thread's own choice beats the rule.
+  r = (await startsFor({ lane: "b" }, off, "off")).row;
+  assert.deepEqual([r?.enabled, r?.held, r?.startReason], [false, true, "thread"]);
+  await store.update("m1", () => null);
+  r = (await startsFor({ lane: "z" }, { startSwitchedOff: true }, "on")).row;
+  assert.deepEqual([r?.enabled, r?.startReason], [true, "thread"]);
+});
+
+test("the row shows why it started on or off", async () => {
+  const { resumer, api } = await startsFor({ effort: "x", lane: "h" }, { resumeRules: [{ match: "effort=x,lane=h", state: "off" }] });
+  assert.equal((await resumer.listScheduled(api))[0]?.startReason, "rule: effort=x,lane=h");
+});
+
+/** A resumer whose settings and thread choices can change under a waiting reservation. */
+async function liveStart(agents: Record<string, Record<string, string>>, first: Partial<ProviderSettings>) {
+  let current: ProviderSettings = { ...DEFAULT_PROVIDER_SETTINGS, ...first };
+  const choices = createChoiceStore(join(dir, "choices.json"));
+  const readSettings = async () => current;
+  const fake = fakePaseo(new Map(Object.entries(agents).map(([id, labels]) => [id, { provider: "claude", labels } as Partial<PaseoAgent>])), { readSettings });
+  const resumer = createResumer({ store, history, now: () => clock, readSettings, readSubscription: fake.readSubscription, choices });
+  await resumer.attach(fake.api);
+  for (const id of Object.keys(agents)) await resumer.onTurnEnded(turnEnded(id, "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  return {
+    ...fake, resumer, choices,
+    change: async (next: Partial<ProviderSettings>) => { current = { ...current, ...next }; await resumer.reapplyStart(); },
+    row: async (id: string) => (await store.list()).find((job) => job.agentId === id),
+  };
+}
+
+test("the global switch flips pending default rows at once, and only those", async () => {
+  const live = await liveStart({ d: {}, r: { lane: "b" }, t: {}, m: {} }, { startSwitchedOff: true, resumeRules: [{ match: "lane=b", state: "on" }] });
+  await live.choices.set("t", "off");
+  await live.resumer.reapplyStart();
+  await live.resumer.setEnabled("m", await pinOf(store, "m"), false);
+  const before = await Promise.all(["d", "r", "t", "m"].map(async (id) => (await live.row(id))?.enabled));
+  assert.deepEqual(before, [false, true, false, false]);
+  await live.change({ startSwitchedOff: false });
+  const after = await Promise.all(["d", "r", "t", "m"].map(async (id) => { const r = await live.row(id); return [r?.enabled, r?.startReason]; }));
+  assert.deepEqual(after, [[true, "default"], [true, "rule: lane=b"], [false, "thread"], [false, "manual"]], "the rule, thread and manual rows keep their switch");
+  await live.change({ startSwitchedOff: true });
+  assert.equal((await live.row("d"))?.enabled, false);
+  assert.equal((await live.row("d"))?.held, true);
+});
+
+test("an off rule or thread choice holds a lane off while the global switch is on, and an on one holds it on while it is off", async () => {
+  const live = await liveStart({ x: { lane: "x" }, y: { lane: "y" }, z: {} }, { startSwitchedOff: false, resumeRules: [{ match: "lane=x", state: "off" }] });
+  assert.equal((await live.row("x"))?.enabled, false, "created off by its rule");
+  await live.choices.set("z", "off");
+  await live.resumer.setThreadChoice("z", "off");
+  await live.change({ startSwitchedOff: false });
+  assert.deepEqual([(await live.row("x"))?.enabled, (await live.row("z"))?.enabled, (await live.row("y"))?.enabled], [false, false, true]);
+  await live.change({ startSwitchedOff: true, resumeRules: [{ match: "lane=x", state: "off" }, { match: "lane=y", state: "on" }] });
+  assert.deepEqual([(await live.row("x"))?.enabled, (await live.row("y"))?.enabled, (await live.row("y"))?.startReason], [false, true, "rule: lane=y"]);
+  await live.resumer.setThreadChoice("z", "on");
+  assert.deepEqual([(await live.row("z"))?.enabled, (await live.row("z"))?.startReason], [true, "thread"], "a thread change reaches its own waiting reservation");
+});
+
+test("an overdue default reservation resumes at once when the global switch goes on", async () => {
+  const live = await liveStart({ m1: {} }, { startSwitchedOff: true });
+  clock = new Date("2026-10-06T08:00:00.000Z");
+  await live.resumer.tick();
+  assert.equal((await live.row("m1"))?.state, "pending");
+  assert.deepEqual(live.sent, []);
+  await live.change({ startSwitchedOff: false });
+  assert.deepEqual(live.sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
+});
+
+test("a manual switch is never undone by a settings change", async () => {
+  const live = await liveStart({ m1: {} }, { startSwitchedOff: false });
+  await live.resumer.setEnabled("m1", await pinOf(store, "m1"), false);
+  await live.change({ startSwitchedOff: true });
+  await live.change({ startSwitchedOff: false });
+  assert.deepEqual([(await live.row("m1"))?.enabled, (await live.row("m1"))?.startReason], [false, "manual"]);
+});
+
+test("archiving an agent clears its thread choice", async () => {
+  const { resumer } = await startsFor({}, {}, "off");
+  assert.equal(await resumer.threadChoice("m1"), "off");
+  await resumer.forget("m1");
+  assert.equal(await resumer.threadChoice("m1"), "default");
 });
 
 test("claude limit: continues after the reset in the notice", async () => {

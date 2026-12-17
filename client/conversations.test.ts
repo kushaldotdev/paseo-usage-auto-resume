@@ -27,7 +27,11 @@ function fixture() {
   const subscriptions: FakeSubscription[] = [];
   const added: Array<PluginComposerPillContribution & { removed: boolean; updates: Partial<PluginButton>[] }> = [];
   const client = {
-    rpc: () => { reads += 1; return read(); },
+    rpc: (contract: { name: string }) => {
+      if (contract.name === "auto-resume.agents") return Promise.resolve({ agents: [] });
+      reads += 1;
+      return read();
+    },
     addComposerPill: (input: PluginComposerPillContribution) => {
       const item = { ...input, button: { ...input.button }, removed: false, updates: [] as Partial<PluginButton>[] };
       added.push(item);

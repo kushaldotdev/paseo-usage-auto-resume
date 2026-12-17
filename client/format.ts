@@ -1,6 +1,6 @@
 import type { DiscoveredProvider, HistoryEntry, HistoryOutcome, HistoryReason, RescheduleResult, ResumeNowResult, ScheduledJob, SetNoteResult, Waiting } from "../shared/rpc";
 import { DEFAULT_CONTINUE_PROMPT } from "../shared/prompt";
-import { normalizeGatewayUrl } from "../shared/settings";
+import { normalizeGatewayUrl, ResumeRuleSchema, type ResumeRule } from "../shared/settings";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS, rescheduleWindow, wholeMinuteAtOrAfter } from "../shared/schedule";
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -163,6 +163,33 @@ export function composerLabel(job: ScheduledJob, now: number): string {
   if (job.kind === "overload") return `Retry ${[shortDay(job.dueAt, now), time].filter(Boolean).join(" ")}`;
   return `${shortDay(job.dueAt, now) ?? "Resume"} ${time}`;
 }
+
+/** The composer button of an agent with no reservation: its own start choice, or the plain name. */
+export function idleLabel(choice: "on" | "off" | "default"): string {
+  return choice === "default" ? "Auto Resume" : `Resume ${choice}`;
+}
+
+/** Why a reservation started on or off, as the list words it; null for rows older versions wrote. */
+export function startReasonLabel(reason: string | undefined): string | null {
+  if (!reason) return null;
+  if (reason === "thread") return "Set for this thread";
+  if (reason === "default") return "Default";
+  if (reason === "manual") return "Switched by you";
+  return reason.startsWith("rule: ") ? `Rule ${reason.slice(6)}` : reason;
+}
+
+/** The typed rules, one `label=value[,label=value] on|off` per line; bad lines are named. */
+export function rulesFromText(text: string): { rules: ResumeRule[]; invalid: string[] } {
+  const rules: ResumeRule[] = [], invalid: string[] = [];
+  for (const line of text.split("\n").map((entry) => entry.trim()).filter(Boolean)) {
+    const [match, state, ...extra] = line.split(/\s+/);
+    const parsed = ResumeRuleSchema.safeParse({ match, state });
+    if (parsed.success && extra.length === 0) rules.push(parsed.data); else invalid.push(line);
+  }
+  return { rules, invalid };
+}
+
+export const rulesToText = (rules: readonly ResumeRule[]): string => rules.map((rule) => `${rule.match} ${rule.state}`).join("\n");
 
 /** Where the agent lives: "Project · workspace", without repeating a name. */
 export function placeLabel(job: ScheduledJob): string | null {

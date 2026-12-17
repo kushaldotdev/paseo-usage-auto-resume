@@ -18,6 +18,10 @@ import {
   notePreview,
   placeLabel,
   gatewaysFromText,
+  idleLabel,
+  rulesFromText,
+  rulesToText,
+  startReasonLabel,
   promptToSave,
   providerHint,
   providerLabel,
@@ -491,4 +495,19 @@ test("the typed gateway list is split on lines, commas and spaces, deduplicated,
   assert.deepEqual(gatewaysFromText("http://user:secret@127.0.0.1:8317/v1?key=abc#frag"), { urls: ["http://127.0.0.1:8317"], invalid: [] });
   assert.deepEqual(gatewaysFromText("  \n"), { urls: [], invalid: [] });
   assert.deepEqual(gatewaysFromText("localhost:8317\nhttp://ok:1"), { urls: ["http://ok:1"], invalid: ["localhost:8317"] });
+});
+
+test("the typed lane rules parse line by line, and bad lines are named", () => {
+  const typed = "lane=b on\neffort=x,lane=h off\n\nlane=q maybe\nlane on";
+  assert.deepEqual(rulesFromText(typed), {
+    rules: [{ match: "lane=b", state: "on" }, { match: "effort=x,lane=h", state: "off" }],
+    invalid: ["lane=q maybe", "lane on"],
+  });
+  assert.equal(rulesToText(rulesFromText(typed).rules), "lane=b on\neffort=x,lane=h off");
+  assert.deepEqual(rulesFromText("lane=b on extra"), { rules: [], invalid: ["lane=b on extra"] });
+});
+
+test("the button and the row say how a resume starts", () => {
+  assert.deepEqual(["default", "on", "off"].map((choice) => idleLabel(choice as "on")), ["Auto Resume", "Resume on", "Resume off"]);
+  assert.deepEqual(["thread", "rule: lane=b", "default", "manual", undefined].map(startReasonLabel), ["Set for this thread", "Rule lane=b", "Default", "Switched by you", null]);
 });

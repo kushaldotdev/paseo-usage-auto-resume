@@ -120,9 +120,9 @@ test("an attempt's row is the same only with the same id and the fields it check
 
 test("each user change touches only its own fields", () => {
   const base = job({ note: "x", userChosenTime: true, enabled: false });
-  assert.deepEqual(switched(base, true), { ...base, enabled: true });
+  assert.deepEqual(switched(base, true), { ...base, enabled: true, startReason: "manual" });
   assert.deepEqual(noted(base, ""), { ...base, note: undefined });
-  assert.deepEqual(rescheduled(job(), "2026-10-06T06:00:00.000Z"), { ...job(), dueAt: "2026-10-06T06:00:00.000Z", enabled: true, userChosenTime: true });
+  assert.deepEqual(rescheduled(job(), "2026-10-06T06:00:00.000Z"), { ...job(), dueAt: "2026-10-06T06:00:00.000Z", enabled: true, userChosenTime: true, startReason: "manual" });
 });
 
 test("a postponement makes the time the plan's again, and a renewal starts the retries over", () => {

@@ -67,6 +67,8 @@ export interface Stop {
   background?: boolean;
   /** The "start switched off" setting: a reservation created now is off until the user switches it on. */
   startOff?: boolean;
+  /** Why it starts that way, kept on the row for the list. */
+  startReason?: string;
 }
 
 /**
@@ -121,6 +123,7 @@ export function replan(current: ResumeJob | null, stop: Stop): Replan {
     state: "pending",
     enabled: kept?.enabled ?? !stop.startOff,
     held: kept ? kept.held : stop.startOff || undefined,
+    startReason: kept ? kept.startReason : stop.startReason,
     waiting: plan.kind === "check" ? plan.waiting : undefined,
     identity: kept?.identity ?? stop.identity,
     model: kept ? kept.model ?? stop.model : stop.model,
@@ -183,16 +186,29 @@ export function verified(current: ResumeJob, update: { identity?: string; launch
   return { ...current, identity, launch };
 }
 
+/** The reason a row carries once the user has switched or moved it: the settings no longer change it. */
+export const MANUAL = "manual";
+
+/** The row as a new start decision sets it: the switch, its held mark and its reason. */
+export const started = (current: ResumeJob, off: boolean, reason: string): ResumeJob => {
+  const { held: _held, ...rest } = current;
+  return { ...rest, enabled: !off, ...(off ? { held: true as const } : {}), startReason: reason };
+};
+
+/** Whether the settings may still change this row's switch: it started by thread, rule or default, and is no overload retry. */
+export const followsSettings = (job: ResumeJob): boolean =>
+  !job.kind && job.state === "pending" && !!job.startReason && job.startReason !== MANUAL;
+
 /** The user's own time, which turns the reservation on and survives a new plan while it is later. */
 export const rescheduled = (current: ResumeJob, dueAt: string): ResumeJob => {
   const { held: _held, ...rest } = current;
-  return { ...rest, dueAt, enabled: true, userChosenTime: true };
+  return { ...rest, dueAt, enabled: true, userChosenTime: true, startReason: MANUAL };
 };
 
 /** The switch alone. */
 export const switched = (current: ResumeJob, enabled: boolean): ResumeJob => {
   const { held, ...rest } = current;
-  return { ...rest, enabled, ...(!enabled && held ? { held } : {}) };
+  return { ...rest, enabled, ...(!enabled && held ? { held } : {}), startReason: MANUAL };
 };
 
 /** The extra instructions alone; blank removes them. */

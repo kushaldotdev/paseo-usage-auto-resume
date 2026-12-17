@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext, PluginSubscriptionHandle } from "@getpaseo/plugin/client";
-import { changesSubscription, listScheduledRpc } from "../shared/rpc";
-import { composerLabel } from "./format";
+import { changesSubscription, listAgentsRpc, listScheduledRpc } from "../shared/rpc";
+import { composerLabel, idleLabel } from "./format";
 import { onScheduleChanged } from "./schedule-changes";
 
 /** One directory poll per installation, including reservations in background workspaces. */
@@ -23,11 +23,20 @@ export function installConversationControls(client: PluginClientContext, Content
     if (loading) { requested ||= invalidate; return; }
     loading = true;
     try {
-      const { jobs } = await client.rpc(listScheduledRpc, {});
+      const [{ jobs }, { agents }] = await Promise.all([
+        client.rpc(listScheduledRpc, {}),
+        // An agent with no reservation still gets the button, to choose before it stops. An older server lacks this.
+        client.rpc(listAgentsRpc, {}).then((read) => ({ agents: read.agents ?? [] })).catch(() => ({ agents: [] })),
+      ]);
       // A local mutation during the read makes that response stale.
       if (stopped || requested) return;
       const seen = new Set<string>();
-      for (const job of jobs) {
+      const entries = [
+        ...jobs.map((job) => ({ agentId: job.agentId, workspaceId: job.workspaceId, label: composerLabel(job, Date.now()) })),
+        ...agents.filter((agent) => !jobs.some((job) => job.agentId === agent.agentId))
+          .map((agent) => ({ agentId: agent.agentId, workspaceId: agent.workspaceId, label: idleLabel(agent.choice) })),
+      ];
+      for (const job of entries) {
         if (!job.workspaceId) continue;
         seen.add(job.agentId);
         let current = registrations.get(job.agentId);
@@ -36,7 +45,7 @@ export function installConversationControls(client: PluginClientContext, Content
           registrations.delete(job.agentId);
           current = undefined;
         }
-        const label = composerLabel(job, Date.now());
+        const label = job.label;
         if (current) updateLabel(current, label);
         else registrations.set(job.agentId, {
           workspaceId: job.workspaceId,

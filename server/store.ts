@@ -70,6 +70,8 @@ const JobSchema = z.object({
    * waiting for the user, and switching it on sends at once. Cleared when it is switched on.
    */
   held: z.literal(true).optional().catch(undefined),
+  /** Why it started on or off (`thread`, `rule: lane=b`, `default`), shown in the list. */
+  startReason: z.string().max(200).optional().catch(undefined),
 });
 
 type StoredJob = z.infer<typeof JobSchema>;

@@ -1,5 +1,5 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -22,7 +22,7 @@ import {
   historyDateLabel,
   historyLabel,
   historySummary,
-  notePreview,
+  notePreview, startReasonLabel,
   placeLabel,
   providerLabel,
   refusalLabel,
@@ -33,6 +33,7 @@ import {
   waitingLabel,
 } from "./format";
 import { Toggle } from "./toggle";
+import { providerSettings } from "../shared/settings";
 import { TimeEditor } from "./time-editor";
 import { editorLocks, openEditor, type EditEvent, type EditSession } from "./edit-session";
 import { useEditSession } from "./use-edit-session";
@@ -287,6 +288,7 @@ function JobRow(props: {
             </Text>
             {props.compact && editing === null ? noteButton : null}
           </View>
+          {startReasonLabel(job.startReason) ? <Text style={styles.note} numberOfLines={1}>Started {on ? "on" : "off"}: {startReasonLabel(job.startReason)}</Text> : null}
           {job.note && editing !== "note" ? (
             <Text style={styles.note} numberOfLines={1}>
               Extra Instructions : {notePreview(job.note, 120)}
@@ -457,6 +459,27 @@ function HistorySection(props: {
           })}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** The one global switch: the host setting "start new resumes switched off", shown inverted, so there is a single value. */
+function AutoResumeAll({ theme, styles }: { theme: PluginScreenProps["theme"]; styles: ReturnType<typeof createStyles> }) {
+  const settings = useSettings(providerSettings);
+  const toast = useToast();
+  if (settings.status !== "ready") return null;
+  const on = !settings.values.startSwitchedOff;
+  return (
+    <View style={styles.header} testID="auto-resume-all">
+      <View style={styles.headerText}>
+        <Text style={styles.summary} accessibilityRole="header">Auto-resume all agents</Text>
+        <Text style={styles.summaryDetail}>{on ? "On: new and waiting resumes continue by themselves" : "Off: resumes wait until you switch them on"}</Text>
+      </View>
+      <Toggle
+        theme={theme} value={on} disabled={settings.saving} accessibilityLabel="Auto-resume all agents"
+        onValueChange={(next) => void settings.save({ ...settings.values, startSwitchedOff: !next }, settings.revision)
+          .then(() => toast.show(`Auto-resume all agents: ${next ? "On" : "Off"}`), () => toast.error("Could not save the switch."))}
+      />
     </View>
   );
 }
@@ -673,6 +696,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
         ) : undefined
       }
     >
+      <AutoResumeAll theme={theme} styles={styles} />
       {/* A failed refresh keeps the list it has, which may be out of date. */}
       {query.isError && query.data ? (
         <View style={styles.stale}>

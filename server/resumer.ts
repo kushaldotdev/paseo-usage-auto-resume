@@ -2,15 +2,16 @@ import type { AgentTimelineEntry, AgentTimelineItem, PaseoAgent, PaseoApi } from
 import type { PluginHookEvents, PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import { randomUUID } from "node:crypto";
 import { ACCOUNT_CHANGED, agentGate, API_ROUTE, canceled, NEW_MESSAGE, turnAction, turnEventOf, type Cancellation, type Gate, type Outcome, type TurnEvent } from "./decisions";
-import { claimed, isSameJob, noted, pinned, postponed, replan, replanOverload, rescheduled, sent, switched, verified, type Pin, type Plan } from "./reservation";
+import { claimed, followsSettings, isSameJob, noted, pinned, postponed, replan, replanOverload, rescheduled, sent, started, switched, verified, type Pin, type Plan } from "./reservation";
 import { detectOverloadStop } from "./overload";
 import { detectLimitStop } from "./limit";
 import type { HistoryRow, RescheduleResult, ResumeNowResult, ScheduledJob, SetNoteResult, Waiting } from "../shared/rpc";
 import type { HistoryStore } from "./history";
+import type { ChoiceStore } from "./choices";
 import type { JobStore, ResumeJob } from "./store";
 import { captureLaunch, captureTokens, createSubscriptionReader, subscriptionModel, unknownCheck, type LaunchContext, type LaunchTokens, type SubscriptionCheck, type SubscriptionReader } from "./subscription";
 import { RETRY_DELAYS_MS, rescheduleWindow } from "../shared/schedule";
-import { DEFAULT_PROVIDER_SETTINGS, DEFAULT_RESUME_SETTINGS, isProviderOn, trustedGatewaySet, type ProviderSettings, type ResumeSettings, type UsageSource } from "../shared/settings";
+import { DEFAULT_PROVIDER_SETTINGS, DEFAULT_RESUME_SETTINGS, isProviderOn, startDecision, trustedGatewaySet, type ProviderSettings, type ResumeSettings, type UsageSource } from "../shared/settings";
 import { cliFor, providerLabels } from "./providers";
 import { isExhausted } from "./quota";
 import { continuePrompt, DEFAULT_CONTINUE_PROMPT } from "../shared/prompt";
@@ -132,8 +133,10 @@ export function createResumer(options: {
    */
   readResumeSettings?: () => Promise<ResumeSettings | null>;
   readSubscription?: SubscriptionReader;
+  /** The user's per-agent start choice; without one every agent follows the rules and the global setting. */
+  choices?: ChoiceStore;
 }) {
-  const { store } = options;
+  const { store, choices } = options;
   const history: HistoryStore = options.history ?? { list: async () => [], append: async () => {} };
   const now = options.now ?? (() => new Date());
   const readSettings = options.readSettings ?? (async () => DEFAULT_PROVIDER_SETTINGS);
@@ -359,11 +362,13 @@ export function createResumer(options: {
     if (background && !settings.resumeBackground) return;
     if (overload && !(await overloadRetry())) return;
     if (!(await stopStillApplies(api, agent.id, seen.provider))) return;
+    // Chosen when the reservation is created; one that exists keeps its own switch and reason.
+    const decision = startDecision(settings, agent.labels, await choices?.get(agent.id));
     const stop = {
       id: randomUUID(),
       agentId: agent.id, provider: seen.provider, plan, at: overload ? observedAt : at, baseline: agent.lastUserMessageAt ?? null,
       stoppedAt: observedAt.toISOString(), identity: check.identity, model: subscriptionModel(agent), launch, background,
-      startOff: settings.startSwitchedOff,
+      startOff: decision.off, startReason: decision.reason,
     };
     // Assigned inside the callback, which TypeScript does not follow.
     let ended = null as { row: ResumeJob; outcome: Outcome } | null;
@@ -525,6 +530,7 @@ export function createResumer(options: {
   /** An archived agent's reservation goes with it; a continue already sent is cleared quietly. */
   async function forget(agentId: string): Promise<void> {
     launches.delete(agentId);
+    await choices?.set(agentId, undefined);
     await retire(agentId, (job) => job.state === "pending", canceled("archived", "agent was archived"), { clearSent: () => true });
   }
 
@@ -838,6 +844,7 @@ export function createResumer(options: {
             dueAt: job.dueAt,
             enabled: job.enabled,
             ...(job.held ? { held: true } : {}),
+            ...(job.startReason ? { startReason: job.startReason } : {}),
             sending: job.state === "sending",
             waiting: job.waiting,
             note: job.note,
@@ -883,6 +890,34 @@ export function createResumer(options: {
         background: live?.background ?? false,
       };
     });
+  }
+
+  /**
+   * Applies the current settings and thread choices to pending reservations that still follow
+   * them (reason thread, rule or default), so a change reaches lanes already waiting. A row the
+   * user switched or moved, an overload retry, and a row older versions wrote are left alone.
+   * A reservation switched on past its time continues at once.
+   */
+  async function reapplyStart(only?: string): Promise<void> {
+    const api = paseo;
+    if (!api) return;
+    const settings = await readSettings();
+    if (!settings) return;
+    let switchedOn = false;
+    for (const job of await store.list()) {
+      if ((only && job.agentId !== only) || !followsSettings(job)) continue;
+      const loaded = await api.agents.ref(job.agentId).refresh().catch((error) => { throwIfConnectionClosed(error); return null; });
+      if (!loaded) continue;
+      const decision = startDecision(settings, loaded.agent.labels, await choices?.get(job.agentId));
+      await store.update(job.agentId, (current) => {
+        if (!current || current.id !== job.id || !followsSettings(current)) return undefined;
+        if (current.enabled === !decision.off && current.startReason === decision.reason) return undefined;
+        if (!current.enabled && !decision.off) switchedOn = true;
+        log(`${decision.off ? "turned off" : "turned on"} ${job.agentId}: ${decision.reason}`);
+        return started(current, decision.off, decision.reason);
+      });
+    }
+    if (switchedOn) await tick();
   }
 
   /** Turns one pending job on or off, for the reservation and time the screen showed. */
@@ -982,6 +1017,26 @@ export function createResumer(options: {
     listScheduled,
     listHistory,
     setEnabled,
+    reapplyStart,
+    /** Agents that could stop at a limit, each with its own start choice, for the composer button. */
+    listAgents: async (api: ResumerApi) => {
+      const settings = await readSettings();
+      if (!settings) return [];
+      const { config } = await api.config.get();
+      const [{ entries }, all] = await Promise.all([
+        api.agents.list({ filter: { includeBackground: settings.resumeBackground }, sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 200 } }),
+        choices?.all() ?? Promise.resolve({}),
+      ]);
+      return entries.flatMap(({ agent }) =>
+        agent.archivedAt || isSubagent(agent) || !isProviderOn(agent.provider, settings) || !cliFor(config, agent.provider)
+          ? [] : [{ agentId: agent.id, workspaceId: agent.workspaceId ?? null, choice: (all as Record<string, "on" | "off">)[agent.id] ?? "default" as const }]);
+    },
+    threadChoice: async (agentId: string) => ((await choices?.get(agentId)) ?? "default") as "on" | "off" | "default",
+    setThreadChoice: async (agentId: string, choice: "on" | "off" | "default") => {
+      await choices?.set(agentId, choice === "default" ? undefined : choice);
+      await reapplyStart(agentId).catch((error) => { throwIfConnectionClosed(error); });
+      return choice;
+    },
     setAllEnabled,
     reschedule,
     setNote,

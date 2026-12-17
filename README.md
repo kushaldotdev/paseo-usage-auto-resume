@@ -71,6 +71,22 @@ Open **Settings → Plugins → Usage Auto Resume**; its settings are on the plu
 - **Subscription gateways:** see [Subscription gateways](#subscription-gateways).
 - **Continue prompt:** see the message sent to the agent and replace it. **Reset to default** brings back the built-in one, which also asks the agent to resume its unfinished subagents.
 
+## Choose ahead of time
+
+Decide before an agent stops whether its resume starts on or off.
+
+**One global switch.** At the top of the **Auto Resume** screen, **Auto-resume all agents** is On or Off. It is the same value as **Settings → Auto-resume by default**. Off: a new limit resume shows its time in the list but waits for you; it stays listed past its time, and switching it on sends at once. On: resumes continue by themselves. It applies live: switching it changes every waiting resume that still follows the default (the list says `Default`), and an overdue one switched On resumes immediately. Overload retries (Labs) are not affected.
+
+**Exceptions that override it, both ways.** The first of these that applies decides a new resume:
+
+1. **The thread's own choice.** On an agent's **Auto Resume** button in the composer (also before it has a resume): **On / Off / Default**. Stored per agent, kept across restarts, removed when the agent is archived.
+2. **The first matching lane rule** (**Settings → Choose ahead of time**): one rule per line, `label=value` (several joined by commas must all match) then `on` or `off`, e.g. `lane=b on` or `effort=retro-fixes,lane=h off`. Subagents are never resumed, as before.
+3. **The global switch.**
+
+An Off rule keeps its lane off while the global switch is On; an On rule keeps it on while the global switch is Off. Changing a rule or a thread choice also updates waiting resumes that follow it (or a lower layer), but never one you switched or re-timed by hand (`Switched by you`). Each resume in the list says why it started that way: `Set for this thread`, `Rule lane=b`, `Default` or `Switched by you`.
+
+Overnight example: set the global switch Off, add `lane=b on` and `lane=h on`; those two lanes resume by themselves and everything else waits. In the morning remove the two rules. Or leave the global switch On for all agents and add `lane=x off` for lanes that must wait.
+
 ## Subscription gateways
 
 By default an agent that reaches Claude or Codex through a custom base URL (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, or a Codex `model_provider` with its own `base_url`) is treated as API billing and its resumes are canceled. If that URL is a local gateway you run in front of your own subscription (for example CLIProxyAPI), list it under **Settings → Subscription gateways**, one base URL per line.

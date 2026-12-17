@@ -1,10 +1,11 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import { createChoiceStore } from "./server/choices";
 import { createChangeFeed, createChangeSubscriptions } from "./server/changes";
 import { createHistoryStore } from "./server/history";
 import { discoverProviders } from "./server/providers";
 import { createResumer } from "./server/resumer";
 import { createJobStore } from "./server/store";
-import { changesSubscription, listHistoryRpc, listProvidersRpc, listScheduledRpc, rescheduleRpc, resumeNowRpc, setAllEnabledRpc, setEnabledRpc, setNoteRpc } from "./shared/rpc";
+import { changesSubscription, listHistoryRpc, listProvidersRpc, listScheduledRpc, rescheduleRpc, resumeNowRpc, setAllEnabledRpc, setEnabledRpc, setNoteRpc, listAgentsRpc, setThreadChoiceRpc, threadChoiceRpc } from "./shared/rpc";
 import { providerSettings, resumeSettings } from "./shared/settings";
 
 const TICK_MS = 30_000;
@@ -20,6 +21,7 @@ export default function contribute(server: PluginServerContext) {
   const notifyChange = () => changes.notify();
   const resumer = createResumer({
     store: createJobStore(undefined, notifyChange),
+    choices: createChoiceStore(undefined, notifyChange),
     history: createHistoryStore({ onChange: notifyChange }),
     readSettings: async () => {
       const current = await settings.read();
@@ -52,6 +54,8 @@ export default function contribute(server: PluginServerContext) {
     resumeBackground = on;
     if (turnedOn) void resumer.scanIfAttached().catch(report);
     void resumer.reconcileProviders().catch(report);
+    // The global switch and the lane rules reach reservations already waiting.
+    if (current.status === "ready") void resumer.reapplyStart().catch(report);
   };
 
   // Hooks return at once: detection reads the agent and usage, which must not hold up the daemon.
@@ -99,6 +103,12 @@ export default function contribute(server: PluginServerContext) {
     void resumer.attach(paseo);
     return { changed: await resumer.setEnabled(agentId, { id, dueAt }, enabled) };
   });
+  server.handle(listAgentsRpc, async (_input, { paseo }) => {
+    void resumer.attach(paseo);
+    return { agents: await resumer.listAgents(paseo) };
+  });
+  server.handle(threadChoiceRpc, async ({ agentId }) => ({ choice: await resumer.threadChoice(agentId) }));
+  server.handle(setThreadChoiceRpc, async ({ agentId, choice }) => ({ choice: await resumer.setThreadChoice(agentId, choice) }));
   server.handle(setAllEnabledRpc, async ({ enabled, jobs }, { paseo }) => {
     void resumer.attach(paseo);
     return { changed: await resumer.setAllEnabled(enabled, jobs) };

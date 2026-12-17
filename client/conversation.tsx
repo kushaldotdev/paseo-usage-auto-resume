@@ -4,8 +4,8 @@ import * as sdkUi from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { listScheduledRpc, rescheduleRpc, resumeNowRpc, setEnabledRpc, type ScheduledJob } from "../shared/rpc";
-import { byDueAt, clockLabel, dayLabel, delayChoices, notePreview, RESUME_NOW_UNFINISHED, refusalLabel, relativeLabel, relativeSpoken, resumeNowToast, SCHEDULE_CHANGED, waitingLabel } from "./format";
+import { listScheduledRpc, rescheduleRpc, resumeNowRpc, setEnabledRpc, setThreadChoiceRpc, threadChoiceRpc, type ScheduledJob } from "../shared/rpc";
+import { byDueAt, clockLabel, dayLabel, delayChoices, notePreview, RESUME_NOW_UNFINISHED, refusalLabel, relativeLabel, relativeSpoken, resumeNowToast, SCHEDULE_CHANGED, startReasonLabel, waitingLabel } from "./format";
 import { editorLocks, openEditor } from "./edit-session";
 import { NoteEditor } from "./note-editor";
 import { SpokenText } from "./spoken-text";
@@ -137,6 +137,7 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
           {button("Refresh status", () => void query.refetch(), "RefreshCw", query.isFetching)}
         </> : !job ? <>
           <Text style={muted}>Nothing scheduled for this conversation.</Text>
+          <ThreadChoice agentId={agentId} hostId={host.id} theme={theme} />
           {button("Close", close, "X", false)}
         </> : <>
           {/* The time and the controls that move it stay together; the editor replaces all of them. */}
@@ -163,6 +164,7 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
                   Next check {relativeLabel(job.dueAt, now)}
                 </SpokenText>
               ) : null}
+              {startReasonLabel(job.startReason) ? <Text style={muted}>Started {job.enabled ? "on" : "off"}: {startReasonLabel(job.startReason)}</Text> : null}
               <View style={{ flexDirection: "row", gap: 6, marginTop: 6 }}>
                 {delayChoices(job, now).map((choice) => {
                   const unavailable = changeLocked || !!choice.problem;
@@ -210,6 +212,47 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
         </>}
       </View>
     </PopoverBody>
+  );
+}
+
+/** Chooses, before the agent stops, whether its resume starts on, off, or by the rules and the default. */
+function ThreadChoice({ agentId, hostId, theme }: { agentId: string; hostId: string; theme: PluginButtonContentProps["theme"] }) {
+  const read = useRpc(threadChoiceRpc);
+  const write = useRpc(setThreadChoiceRpc);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const key = ["usage-auto-resume", "thread-choice", hostId, agentId];
+  const query = useQuery({ queryKey: key, queryFn: async () => (await read({ agentId })).choice });
+  const save = useMutation({
+    mutationFn: async (choice: "on" | "off" | "default") => (await write({ agentId, choice })).choice,
+    onSuccess: (choice) => {
+      queryClient.setQueryData(key, choice);
+      notifyScheduleChanged();
+      toast.show(choice === "default" ? "Resume start: default" : `New resume will start ${choice}`);
+    },
+    onError: () => toast.error("Could not save the choice."),
+  });
+  const { colors } = theme;
+  const current = query.data;
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={mutedText(colors)}>When this agent stops at a limit, its resume starts:</Text>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        {(["on", "off", "default"] as const).map((choice) => {
+          const unavailable = query.isPending || save.isPending || query.isError;
+          const selected = current === choice;
+          return (
+            <Pressable
+              key={choice} accessibilityRole="button" accessibilityLabel={choice === "default" ? "Default" : `Start ${choice}`}
+              accessibilityState={{ disabled: unavailable, selected }} disabled={unavailable} onPress={() => save.mutate(choice)}
+              style={({ pressed }) => (selected ? filled(colors, pressed, unavailable) : outlined(colors, pressed, unavailable))}
+            >
+              <Text style={selected ? accentText(colors) : bodyText(colors)}>{choice === "default" ? "Default" : choice === "on" ? "On" : "Off"}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
