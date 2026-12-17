@@ -65,6 +65,8 @@ export interface Stop {
   launch?: ResumeJob["launch"];
   /** Paseo treats the agent as background; written when the reservation is created. */
   background?: boolean;
+  /** The "start switched off" setting: a reservation created now is off until the user switches it on. */
+  startOff?: boolean;
 }
 
 /**
@@ -117,7 +119,7 @@ export function replan(current: ResumeJob | null, stop: Stop): Replan {
     attempts,
     retries,
     state: "pending",
-    enabled: kept?.enabled ?? true,
+    enabled: kept?.enabled ?? !stop.startOff,
     waiting: plan.kind === "check" ? plan.waiting : undefined,
     identity: kept?.identity ?? stop.identity,
     model: kept ? kept.model ?? stop.model : stop.model,

@@ -317,6 +317,33 @@ test("Codex 5h limit: schedules reset + 2 minutes and continues the same agent",
   assert.deepEqual(await recorded(), ["a1 continued"], "clearing a sent continue adds nothing");
 });
 
+test("start switched off: a new reservation shows its time but is skipped until switched on", async () => {
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, startSwitchedOff: true });
+  const { api, sent, resumer } = await setup({ m1: { provider: "claude" } }, { readSettings });
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
+  const [job] = await store.list();
+  assert.equal(job?.enabled, false);
+  assert.equal(job?.dueAt, "2026-10-06T06:02:00.000Z");
+  clock = new Date("2026-10-06T06:02:00.000Z");
+  await resumer.tick();
+  assert.deepEqual(sent, [], "a switched-off reservation is not sent");
+});
+
+test("a trusted gateway's setting reaches the subscription check", async () => {
+  const seen: Array<readonly string[] | undefined> = [];
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, trustedGateways: ["http://127.0.0.1:8317/v1", "junk"] });
+  const readSubscription: SubscriptionReader = async (_api, _agent, _source, _at, _launch, _mode, _tokens, gateways) => {
+    seen.push(gateways);
+    return { auth: "subscription", status: "ready", identity: "gw" };
+  };
+  const fake = fakePaseo(new Map([["m1", { provider: "claude" } as Partial<PaseoAgent>]]), { readSettings });
+  const resumer = createResumer({ store, history, now: () => clock, readSettings, readSubscription });
+  await resumer.attach(fake.api);
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  assert.deepEqual(seen, [["http://127.0.0.1:8317"]]);
+  assert.equal((await store.list())[0]?.enabled, true);
+});
+
 test("claude limit: continues after the reset in the notice", async () => {
   const { api, sent, resumer } = await setup({ m1: { provider: "claude" } });
   await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
@@ -3917,7 +3944,7 @@ test("with Labs off a Claude overload notice is a finished turn, as before Labs 
 
 test("a switch turned off after planning read it retires the overload retry just written, judged by the row stored then", async () => {
   // Labs is read by the overload check, before and after usage, and once more after the write;
-  // provider settings by the turn event, by planning and once more after the write.
+  // provider settings by the turn event, before the account check (for trusted gateways), by planning and once more after the write.
   const run = async (agentId: string, labsAfter: (() => Promise<boolean | null>) | null, providerOff = false, outcome = failed(CAPACITY)) => {
     let labsReads = 0, providerReads = 0;
     const { resumer, api } = await setup({ [agentId]: { provider: "codex" } }, {
@@ -3926,7 +3953,7 @@ test("a switch turned off after planning read it retires the overload retry just
         const on = await labsAfter();
         return on === null ? null : { ...labs, overloadRetry: on };
       },
-      readSettings: async () => (++providerReads < 3 || !providerOff ? DEFAULT_PROVIDER_SETTINGS : { ...DEFAULT_PROVIDER_SETTINGS, disabledProviders: ["codex"] }),
+      readSettings: async () => (++providerReads < 4 || !providerOff ? DEFAULT_PROVIDER_SETTINGS : { ...DEFAULT_PROVIDER_SETTINGS, disabledProviders: ["codex"] }),
     });
     labsReads = 0; providerReads = 0;
     await resumer.onTurnEnded(turnEnded(agentId, "codex", outcome), api);

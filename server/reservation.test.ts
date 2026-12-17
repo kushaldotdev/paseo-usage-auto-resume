@@ -190,3 +190,10 @@ test("capacity postponement preserves its stage unless usage is confirmed exhaus
     assert.deepEqual([next.kind, next.overloadStep, next.attempts, next.retries], [undefined, undefined, 0, 0]);
   }
 });
+
+test("a new reservation starts switched off when asked; one planned again keeps its own switch", () => {
+  assert.equal(written(replan(null, reset))?.enabled, true);
+  assert.equal(written(replan(null, { ...reset, startOff: true }))?.enabled, false);
+  const on = job({ enabled: true });
+  assert.equal(written(replan(on, { ...reset, startOff: true }))?.enabled ?? true, true);
+});
