@@ -1062,8 +1062,16 @@ export function createResumer(options: {
       // A background agent is not resumed unless that is switched on, so it is not previewed as On.
       const hidden = new Set<string>();
       if (!settings.resumeBackground) for (const agent of live) if (await isBackground(api, agent)) hidden.add(agent.id);
+      // Paseo's project name for agents with no lane label; an agent it cannot read falls back to its directory.
+      const projectNames = new Map<string, string>();
+      for (const agent of live) {
+        if (agent.labels?.lane || hidden.has(agent.id)) continue;
+        const loaded = await api.agents.ref(agent.id).refresh().catch((error) => { throwIfConnectionClosed(error); return null; });
+        const name = loaded?.project?.projectName?.trim();
+        if (name) projectNames.set(agent.id, name);
+      }
       return overviewOf(live, settings, all, now(),
-        (agent) => !hidden.has(agent.id) && !isSubagent(agent as PaseoAgent) && isProviderOn((agent as PaseoAgent).provider, settings) && !!cliFor(config, (agent as PaseoAgent).provider));
+        (agent) => !hidden.has(agent.id) && !isSubagent(agent as PaseoAgent) && isProviderOn((agent as PaseoAgent).provider, settings) && !!cliFor(config, (agent as PaseoAgent).provider), projectNames);
     },
     /** Agents that could stop at a limit, each with its own start choice, for the composer button. */
     listAgents: async (api: ResumerApi) => {

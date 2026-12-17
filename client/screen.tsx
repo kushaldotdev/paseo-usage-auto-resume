@@ -33,6 +33,7 @@ import {
   waitingLabel,
 } from "./format";
 import { Toggle } from "./toggle";
+import { saveGlobalSwitch } from "./save-actions";
 import { OverviewSection } from "./overview";
 import { providerSettings } from "../shared/settings";
 import { TimeEditor } from "./time-editor";
@@ -478,8 +479,7 @@ function AutoResumeAll({ theme, styles }: { theme: PluginScreenProps["theme"]; s
       </View>
       <Toggle
         theme={theme} value={on} disabled={settings.saving} accessibilityLabel="Auto-resume all agents"
-        onValueChange={(next) => void settings.save({ ...settings.values, startSwitchedOff: !next }, settings.revision)
-          .then(() => toast.show(`Auto-resume all agents: ${next ? "On" : "Off"}`), () => toast.error("Could not save the switch."))}
+        onValueChange={(next) => void saveGlobalSwitch(settings, next, toast)}
       />
     </View>
   );

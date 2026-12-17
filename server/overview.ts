@@ -11,7 +11,12 @@ interface OverviewAgent {
   archivedAt?: string | null;
   workspaceId?: string | null;
   labels?: Readonly<Record<string, string>> | null;
+  cwd?: string | null;
 }
+
+/** The last non-empty path segment: `/home/me/projects/app/` is `app`. */
+export const lastSegment = (path: string | null | undefined): string | undefined =>
+  path?.split(/[\\/]+/).filter(Boolean).pop() || undefined;
 
 export interface OverviewRow {
   agentId: string;
@@ -19,6 +24,8 @@ export interface OverviewRow {
   title: string | null;
   effort?: string;
   lane?: string;
+  /** The project, for an agent with no lane: Paseo's project name, else the last segment of its directory. */
+  project?: string;
   /** The thread's own choice, or "default". */
   choice: ThreadChoice | "default";
   /** Whether a limit now would start this agent's resume switched off. */
@@ -38,6 +45,7 @@ export function overviewOf(
   choices: Readonly<Record<string, ThreadChoice>>,
   now: Date,
   resumable: (agent: OverviewAgent) => boolean,
+  projectNames: ReadonlyMap<string, string> = new Map(),
 ): OverviewRow[] {
   return agents.flatMap((agent) => {
     if (agent.archivedAt || !resumable(agent)) return [];
@@ -46,9 +54,10 @@ export function overviewOf(
     const choice = choices[agent.id];
     const decision = startDecision(settings, agent.labels, choice);
     const lane = agent.labels?.lane, effort = agent.labels?.effort;
+    const project = lane ? undefined : projectNames.get(agent.id) ?? lastSegment(agent.cwd);
     return [{
       agentId: agent.id, workspaceId: agent.workspaceId ?? null, title: agent.title?.trim() || null,
-      ...(effort ? { effort } : {}), ...(lane ? { lane } : {}),
+      ...(effort ? { effort } : {}), ...(lane ? { lane } : {}), ...(project ? { project } : {}),
       choice: choice ?? "default", off: decision.off, reason: decision.reason,
     }];
   });

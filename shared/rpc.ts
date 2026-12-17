@@ -121,7 +121,7 @@ export const listAgentsRpc = defineRpc({
 
 export const OverviewRowSchema = z.object({
   agentId: z.string(), workspaceId: z.string().nullable(), title: z.string().nullable(),
-  effort: z.string().optional(), lane: z.string().optional(),
+  effort: z.string().optional(), lane: z.string().optional(), project: z.string().optional(),
   choice: ThreadChoiceSchema, off: z.boolean(), reason: z.string(),
 });
 export type OverviewRowView = z.infer<typeof OverviewRowSchema>;

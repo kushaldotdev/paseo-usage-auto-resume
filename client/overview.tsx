@@ -3,7 +3,8 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { groupLanes, laneState, withLaneRule } from "../shared/lanes";
+import { groupLanes, laneState } from "../shared/lanes";
+import { saveLaneRule } from "./save-actions";
 import { overviewRpc, setThreadChoiceRpc, type OverviewRowView } from "../shared/rpc";
 import { providerSettings } from "../shared/settings";
 import { RulesEditor } from "./rules-editor";
@@ -74,7 +75,7 @@ export function OverviewSection({ hostId, theme, onOpen }: { hostId: string; the
   const lane = useMutation({
     mutationFn: async (input: { match: string; state: Choice }) => {
       if (settings.status !== "ready") throw new Error("Settings are not loaded.");
-      await settings.save({ ...settings.values, resumeRules: withLaneRule(settings.values.resumeRules, input.match, input.state) }, settings.revision);
+      await saveLaneRule(settings, input.match, input.state);
     },
     onSuccess: () => notifyScheduleChanged(),
     onError: () => toast.error("Could not save the lane switch."),
@@ -98,7 +99,7 @@ export function OverviewSection({ hostId, theme, onOpen }: { hostId: string; the
           <View key={group.key} style={{ gap: 4, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8 }}>
             <Text accessibilityRole="header" style={bodyText(colors)}>{group.title}</Text>
             <Text style={mutedText(colors)}>
-              {state.on} of {group.rows.length} would resume{state.advanced ? " · set by an advanced rule" : state.state !== "default" ? ` · lane ${state.state}` : ""}
+              {state.on} of {group.rows.length} would resume{!group.match ? "" : state.advanced ? " · set by an advanced rule" : state.otherRule ? ` · set by rule ${state.otherRule}` : state.state !== "default" ? ` · lane ${state.state}` : ""}
             </Text>
             {group.match ? (
               <ChoiceButtons value={state.state} colors={colors} busy={lane.isPending || settings.status !== "ready" || settings.saving} label={group.title}

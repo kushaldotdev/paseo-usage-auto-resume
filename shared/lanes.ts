@@ -5,6 +5,8 @@ export interface LaneRow {
   agentId: string;
   effort?: string;
   lane?: string;
+  /** The agent's project, for agents with no lane. */
+  project?: string;
   /** Whether a limit now would start this agent's resume switched off. */
   off: boolean;
   /** `thread`, `rule: <match>` or `default`. */
@@ -38,26 +40,37 @@ export function groupLanes<Row extends LaneRow>(rows: readonly Row[]): LaneGroup
     efforts.set(lower(row.lane), set);
   }
   const groups = new Map<string, LaneGroup<Row>>();
+  const projects = new Map<string, LaneGroup<Row>>();
   const other: Row[] = [];
   for (const row of rows) {
-    if (!row.lane) { other.push(row); continue; }
+    if (!row.lane) {
+      // Agents with no lane are grouped by project; a project has no switch, only thread choices.
+      if (!row.project) { other.push(row); continue; }
+      const projectKey = `project:${lower(row.project)}`;
+      const project = projects.get(projectKey) ?? { key: projectKey, title: row.project, rows: [] as Row[] };
+      project.rows.push(row);
+      projects.set(projectKey, project);
+      continue;
+    }
     const split = (efforts.get(lower(row.lane))?.size ?? 0) > 1;
     const effort = row.effort;
     const key = split ? `${lower(effort ?? "")}|${lower(row.lane)}` : lower(row.lane);
     let group = groups.get(key);
     if (!group) {
-      // A lane alone has one rule text; a split lane names its effort too (none: that agent group has no effort label to match).
-      const useEffort = split && !!effort;
+      // The rule names the effort whenever the agent has one, so a lane's switch never reaches another
+      // effort's agents, including ones the dashboard does not show. The part of a split lane with no
+      // effort label has no rule that could match only it, so it has no switch.
       group = {
-        key, lane: row.lane, ...(effort && (split || efforts.get(lower(row.lane))?.size === 1) ? { effort } : {}),
-        match: useEffort ? `effort=${effort},lane=${row.lane}` : `lane=${row.lane}`,
+        key, lane: row.lane, ...(effort ? { effort } : {}),
+        ...(effort ? { match: `effort=${effort},lane=${row.lane}` } : split ? {} : { match: `lane=${row.lane}` }),
         title: `Lane ${row.lane}${effort ? ` · ${effort}` : ""}`, rows: [],
       };
       groups.set(key, group);
     }
     group.rows.push(row);
   }
-  const sorted = [...groups.values()].sort((a, b) => a.title.localeCompare(b.title));
+  const byTitle = (a: LaneGroup<Row>, b: LaneGroup<Row>) => a.title.localeCompare(b.title);
+  const sorted = [...[...groups.values()].sort(byTitle), ...[...projects.values()].sort(byTitle)];
   return other.length ? [...sorted, { key: "other", title: "Other", rows: other }] : sorted;
 }
 
@@ -69,24 +82,27 @@ export interface LaneState {
   state: "on" | "off" | "default";
   /** An agent in the group is decided by a rule the dashboard did not write, so the lane control does not describe it. */
   advanced: boolean;
+  /** A rule other than the group's own decides an agent in it (any shape), so the lane's state is not what is in effect. */
+  otherRule?: string;
   /** Agents in the group that would resume. */
   on: number;
 }
 
 export function laneState(group: Pick<LaneGroup, "match" | "rows">, rules: readonly ResumeRule[]): LaneState {
   const own = group.match ? rules.find((rule) => lower(rule.match) === lower(group.match!)) : undefined;
-  const advanced = group.rows.some((row) => row.reason.startsWith("rule: ") && !isLaneRule(row.reason.slice(6)));
-  return { state: own?.state ?? "default", advanced, on: group.rows.filter((row) => !row.off).length };
+  const decided = group.rows.flatMap((row) => row.reason.startsWith("rule: ") ? [row.reason.slice(6)] : []);
+  const advanced = decided.some((match) => !isLaneRule(match));
+  const otherRule = decided.find((match) => !group.match || lower(match) !== lower(group.match));
+  return { state: own?.state ?? "default", advanced, ...(otherRule ? { otherRule } : {}), on: group.rows.filter((row) => !row.off).length };
 }
 
 /**
- * The rules after a lane control change: that lane's own rule is replaced in place, added in
- * front when new (the latest choice wins over older rules), or removed for "default". Every other
+ * The rules after a lane control change: that lane's own rule is moved to the front with its new
+ * state (the latest choice wins over older rules), or removed for "default". Every other
  * rule, including advanced ones, is left exactly as it was.
  */
 export function withLaneRule(rules: readonly ResumeRule[], match: string, state: "on" | "off" | "default"): ResumeRule[] {
   const index = rules.findIndex((rule) => lower(rule.match) === lower(match));
   if (state === "default") return index < 0 ? [...rules] : rules.filter((_, at) => at !== index);
-  if (index < 0) return [{ match, state }, ...rules];
-  return rules.map((rule, at) => (at === index ? { match: rule.match, state } : rule));
+  return [{ match: index < 0 ? match : rules[index]!.match, state }, ...rules.filter((_, at) => at !== index)];
 }

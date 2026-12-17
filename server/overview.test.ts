@@ -28,3 +28,11 @@ test("the overview lists live agents with the decision a new resume would get", 
   assert.deepEqual([rows[1]?.lane, rows[1]?.effort], ["b", "retro"]);
   assert.equal(countOn(rows), 1, "the badge counts agents that would resume");
 });
+
+test("an agent with no lane gets Paseo's project name, else its directory's last segment; lane agents get none", () => {
+  const rows = overviewOf([
+    agent("named", { cwd: "/work/ignored" }), agent("dir", { cwd: "/home/me/projects/site/" }), agent("none", { cwd: "" }),
+    agent("laned", { labels: { lane: "b" }, cwd: "/home/me/projects/site" }),
+  ], { startSwitchedOff: false, resumeRules: [] }, {}, now, () => true, new Map([["named", "App"]]));
+  assert.deepEqual(rows.map((row) => [row.agentId, row.project]), [["named", "App"], ["dir", "site"], ["none", undefined], ["laned", undefined]]);
+});

@@ -1,6 +1,7 @@
 import { useSettings, type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { providerSettings } from "./shared/settings";
 import { Toggle } from "./client/toggle";
+import { saveGlobalSwitch } from "./client/save-actions";
 import { useOverview } from "./client/overview";
 import { countOn } from "./shared/overview";
 import { Text, View } from "react-native";
@@ -26,7 +27,7 @@ function GlobalSwitch({ theme, hostId }: Pick<PluginSidebarItemProps, "theme"> &
       {on === null ? null : <Text accessibilityLabel={`${on} agents would resume`} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{on} on</Text>}
       <Toggle
       theme={theme} value={!settings.values.startSwitchedOff} disabled={settings.saving} accessibilityLabel="Auto-resume all agents"
-      onValueChange={(on) => void settings.save({ ...settings.values, startSwitchedOff: !on }, settings.revision).catch(() => toast.error("Could not save the switch."))}
+      onValueChange={(on) => void saveGlobalSwitch(settings, on, toast)}
       />
     </View>
   );
