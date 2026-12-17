@@ -487,7 +487,8 @@ test("overload labels identify retries while sending, disabled, and verification
 });
 
 test("the typed gateway list is split on lines, commas and spaces, deduplicated, and bad entries are named", () => {
-  assert.deepEqual(gatewaysFromText("http://127.0.0.1:8317\nhttp://127.0.0.1:8318/v1, http://127.0.0.1:8317"), { urls: ["http://127.0.0.1:8317", "http://127.0.0.1:8318/v1"], invalid: [] });
+  assert.deepEqual(gatewaysFromText("http://127.0.0.1:8317\nhttp://127.0.0.1:8318/v1, http://127.0.0.1:8317"), { urls: ["http://127.0.0.1:8317", "http://127.0.0.1:8318"], invalid: [] });
+  assert.deepEqual(gatewaysFromText("http://user:secret@127.0.0.1:8317/v1?key=abc#frag"), { urls: ["http://127.0.0.1:8317"], invalid: [] });
   assert.deepEqual(gatewaysFromText("  \n"), { urls: [], invalid: [] });
   assert.deepEqual(gatewaysFromText("localhost:8317\nhttp://ok:1"), { urls: ["http://ok:1"], invalid: ["localhost:8317"] });
 });

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { NOTE_MAX_CHARS } from "../shared/prompt";
+import { normalizeGatewayUrl } from "../shared/settings";
 
 const JobSchema = z.object({
   /**
@@ -46,6 +47,11 @@ const JobSchema = z.object({
     env: z.record(z.string(), z.string()), authEnv: z.record(z.string(), z.boolean()),
     /** One-way token fingerprints; rows saved before them load without, and their tokens stay unavailable. */
     fingerprints: z.record(z.string(), z.string()).optional(),
+    /** Origin of each base URL the session had, so a gateway agent is still recognised after a restart. Re-normalised on read. */
+    origins: z.record(z.string(), z.string()).transform((value) => {
+      const kept = Object.entries(value).flatMap(([key, url]) => { const origin = normalizeGatewayUrl(url); return origin ? [[key, origin] as const] : []; });
+      return kept.length ? Object.fromEntries(kept) : undefined;
+    }).optional(),
   }).optional(),
   /**
    * The user's extra instruction for this continue; sent once, then dropped. A damaged one is
@@ -59,6 +65,11 @@ const JobSchema = z.object({
    * workspace's. Absent on rows written before the switch existed; they are decided at delivery.
    */
   background: z.boolean().optional(),
+  /**
+   * Created switched off by "Start new resumes switched off": it stays listed past its time,
+   * waiting for the user, and switching it on sends at once. Cleared when it is switched on.
+   */
+  held: z.literal(true).optional().catch(undefined),
 });
 
 type StoredJob = z.infer<typeof JobSchema>;

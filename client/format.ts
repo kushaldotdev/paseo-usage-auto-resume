@@ -157,7 +157,7 @@ function shortDay(iso: string, now: number): string | null {
 /** Fits Paseo's narrow pill; the popover shows the full day and time. */
 export function composerLabel(job: ScheduledJob, now: number): string {
   if (job.sending) return "Resuming…";
-  if (!job.enabled) return "Resume off";
+  if (!job.enabled) return job.held ? "Needs you" : "Resume off";
   const time = clockLabel(job.dueAt);
   if (job.waiting) return `Check ${time}`;
   if (job.kind === "overload") return `Retry ${[shortDay(job.dueAt, now), time].filter(Boolean).join(" ")}`;
@@ -434,10 +434,12 @@ export function promptToSave(text: string): string | null {
   return trimmed && trimmed !== DEFAULT_CONTINUE_PROMPT ? trimmed : null;
 }
 
-/** The typed gateway list: one URL per line (commas and spaces also separate), duplicates dropped, bad entries named. */
+/** The typed gateway list: one URL per line (commas and spaces also separate), reduced to scheme://host:port, duplicates dropped, bad entries named. */
 export function gatewaysFromText(text: string): { urls: string[]; invalid: string[] } {
   const entries = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
-  return { urls: entries.filter((entry) => normalizeGatewayUrl(entry)), invalid: entries.filter((entry) => !normalizeGatewayUrl(entry)) };
+  // Only scheme://host:port is kept: userinfo, path, query and fragment never reach the settings file.
+  const urls = [...new Set(entries.flatMap((entry) => normalizeGatewayUrl(entry) ?? []))];
+  return { urls, invalid: entries.filter((entry) => !normalizeGatewayUrl(entry)) };
 }
 
 /** "120 characters left" once a text is within a tenth of its limit; null before that. */

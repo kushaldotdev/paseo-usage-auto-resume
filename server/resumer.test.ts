@@ -344,6 +344,96 @@ test("a trusted gateway's setting reaches the subscription check", async () => {
   assert.equal((await store.list())[0]?.enabled, true);
 });
 
+/** A reader that tells a gateway agent from API billing by the gateway list, as the real one does. */
+const gatewayReader = (calls: Array<readonly string[] | undefined> = []): SubscriptionReader => async (_api, _agent, _source, _at, launch, _mode, _tokens, gateways) => {
+  calls.push(gateways);
+  const url = launch?.origins?.ANTHROPIC_BASE_URL;
+  return url && gateways?.includes(url) ? { auth: "subscription", status: "ready", identity: "gw" } : { auth: "api", status: "unknown" };
+};
+const gatewaySettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, trustedGateways: ["http://127.0.0.1:8317"] });
+const gatewaySession = { agentId: "m1", provider: "claude", purpose: "interactive" as const, env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317", ANTHROPIC_AUTH_TOKEN: "t" } };
+
+test("a gateway reservation is delivered, passing the gateway list at the due time", async () => {
+  const fake = fakePaseo(new Map([["m1", { provider: "claude" } as Partial<PaseoAgent>]]));
+  const resumer = createResumer({ store, history, now: () => clock, readSettings: gatewaySettings, readSubscription: gatewayReader() });
+  await resumer.attach(fake.api);
+  resumer.rememberSession(gatewaySession);
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  assert.equal((await store.list())[0]?.enabled, true);
+  clock = new Date("2026-10-06T06:02:00.000Z");
+  await resumer.tick();
+  assert.deepEqual(fake.sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
+});
+
+test("a gateway reservation is still delivered after a restart, from its saved launch", async () => {
+  const path = join(dir, "jobs.json");
+  const fake = fakePaseo(new Map([["m1", { provider: "claude" } as Partial<PaseoAgent>]]));
+  const first = createResumer({ store: createJobStore(path), history, now: () => clock, readSettings: gatewaySettings, readSubscription: gatewayReader() });
+  await first.attach(fake.api);
+  first.rememberSession(gatewaySession);
+  await first.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  // A new process: no remembered session, a freshly read store.
+  const restarted = createResumer({ store: createJobStore(path), history, now: () => clock, readSettings: gatewaySettings, readSubscription: gatewayReader() });
+  await restarted.attach(fake.api);
+  clock = new Date("2026-10-06T06:02:00.000Z");
+  await restarted.tick();
+  assert.deepEqual(fake.sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
+});
+
+test("a stop is dropped, with no account check, while the provider settings cannot be read", async () => {
+  let checks = 0;
+  const readSubscription: SubscriptionReader = async () => { checks++; return { auth: "subscription", status: "ready", identity: "x" }; };
+  let reads = 0;
+  const fake = fakePaseo(new Map([["m1", { provider: "claude" } as Partial<PaseoAgent>]]));
+  const resumer = createResumer({ store, history, now: () => clock, readSettings: async () => (++reads === 1 ? DEFAULT_PROVIDER_SETTINGS : null), readSubscription });
+  await resumer.attach(fake.api);
+  reads = 0;
+  // schedule() is reached through the turn event's own settings read, then reads again for the gateways.
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  assert.equal(checks, 0);
+  assert.deepEqual(await store.list(), []);
+});
+
+test("a held reservation stays listed past its time, then sends at once when switched on", async () => {
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, startSwitchedOff: true });
+  const { api, sent, resumer } = await setup({ m1: { provider: "claude" } }, { readSettings });
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
+  clock = new Date("2026-10-06T08:00:00.000Z");
+  await resumer.tick();
+  const [row] = await store.list();
+  assert.equal(row?.state, "pending");
+  assert.equal(row?.held, true);
+  assert.deepEqual(await recorded(), [], "nothing is skipped or recorded");
+  assert.equal((await resumer.listScheduled(api))[0]?.held, true);
+  assert.deepEqual(sent, []);
+  await resumer.setEnabled("m1", await pinOf(store, "m1", row!.dueAt), true);
+  assert.deepEqual(sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
+});
+
+test("a later limit stop on the same agent replaces a held reservation", async () => {
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, startSwitchedOff: true });
+  const { api, resumer } = await setup({ m1: { provider: "claude" } }, { readSettings });
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
+  const first = (await store.list())[0]!;
+  clock = new Date("2026-10-06T08:00:00.000Z");
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice("You've hit your limit · resets 11pm (Asia/Seoul)")), api);
+  const rows = await store.list();
+  assert.equal(rows.length, 1);
+  assert.notEqual(rows[0]!.dueAt, first.dueAt);
+  assert.equal(rows[0]!.enabled, false);
+});
+
+test("a reservation the user switched off is still skipped at its time", async () => {
+  const { api, sent, resumer } = await setup({ m1: { provider: "claude" } });
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
+  const [row] = await store.list();
+  await resumer.setEnabled("m1", await pinOf(store, "m1", row!.dueAt), false);
+  clock = new Date("2026-10-06T08:00:00.000Z");
+  await resumer.tick();
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual(sent, []);
+});
+
 test("claude limit: continues after the reset in the notice", async () => {
   const { api, sent, resumer } = await setup({ m1: { provider: "claude" } });
   await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);

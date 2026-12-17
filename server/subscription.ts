@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import type { PaseoAgent, PaseoApi } from "./paseo-types";
-import { normalizeGatewayUrl, type UsageSource } from "../shared/settings";
+import { gatewayKey, normalizeGatewayUrl, type UsageSource } from "../shared/settings";
 import { providerLaunch } from "./usage";
 import { createClaudeCredentialReader, type ClaudeCredentialReader } from "./claude-credentials";
 import { CLI_STOP_GRACE_MS, cliHome, runCli, spawnCli, stopProcessTree } from "./cli-launch";
@@ -175,9 +175,9 @@ export function createSubscriptionReader(deps: {
        * credential is read or sent; the gateway and model name the reservation's identity.
        */
       const viaGateway = (url: string | undefined): SubscriptionCheck | null => {
-        const origin = url ? normalizeGatewayUrl(url) : null;
-        return origin && gateways.includes(origin)
-          ? { auth: "subscription", status: "ready", identity: hash(source, origin, model ?? null) } : null;
+        const key = url ? gatewayKey(url) : null;
+        return key && gateways.some((gateway) => gatewayKey(gateway) === key)
+          ? { auth: "subscription", status: "ready", identity: hash(source, key, model ?? null) } : null;
       };
 
       if (source === "codex") {

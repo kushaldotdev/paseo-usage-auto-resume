@@ -34,6 +34,8 @@ export const ScheduledJobSchema = z.object({
   resetAt: z.string().nullable(),
   dueAt: z.string(),
   enabled: z.boolean(),
+  /** Created switched off by the start-off setting: past its time it waits for the user instead of being skipped. */
+  held: z.boolean().optional(),
   /** The continue is being delivered right now. */
   sending: z.boolean(),
   /** This row's time is a status check, not a promised continue. */

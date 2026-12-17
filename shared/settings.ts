@@ -58,6 +58,17 @@ export function normalizeGatewayUrl(value: string): string | null {
   }
 }
 
+/**
+ * The comparison key of a gateway URL: its origin, with `localhost`, `127.0.0.1` and `[::1]`
+ * as one host, since a config may spell the same local gateway any of those ways.
+ */
+export function gatewayKey(value: string): string | null {
+  const origin = normalizeGatewayUrl(value);
+  if (!origin) return null;
+  const url = new URL(origin);
+  return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ? `${url.protocol}//loopback${url.port ? `:${url.port}` : ""}` : origin;
+}
+
 /** The normalised trusted gateways; entries that are not URLs are dropped. */
 export function trustedGatewaySet(settings: Pick<ProviderSettings, "trustedGateways">): string[] {
   return [...new Set(settings.trustedGateways.flatMap((entry) => normalizeGatewayUrl(entry) ?? []))];

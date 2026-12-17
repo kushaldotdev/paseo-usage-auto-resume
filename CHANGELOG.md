@@ -7,7 +7,7 @@ All notable user-facing changes to Usage Auto Resume are documented in this file
 ### Added
 
 - Added **Subscription gateways** in settings: agents that reach Claude or Codex through a listed local gateway follow the limit notice instead of being canceled as API billing
-- Added **Start new resumes switched off**, so a new resume shows its time in the list and waits until you switch it on
+- Added **Start new resumes switched off**, so a new limit resume shows its time in the list, stays listed past it, and continues at once when you switch it on
 
 ### Fixed
 

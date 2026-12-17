@@ -67,7 +67,7 @@ Open **Settings → Plugins → Usage Auto Resume**; its settings are on the plu
 
 - **Providers:** turn resumes on or off for each provider, including profiles such as `claude-main` or `codex-sub`. Turning one off cancels its pending resumes.
 - **Resume background agents:** off by default. Turn it on to include agents Paseo hides from its lists and agents in background workspaces; turning it off cancels their pending resumes.
-- **Start new resumes switched off:** off by default. Turn it on and each new resume appears in the list with its time but stays switched off until you switch it on.
+- **Start new resumes switched off:** off by default. Turn it on and each new limit resume appears in the list with its time, switched off. It stays listed past that time, marked as waiting for you, and is never skipped; switch it on and it continues at once. A later limit stop on the same agent replaces it with a new time (still switched off). Overload retries (Labs) are not affected and stay on. A resume you switch off yourself is still skipped at its time.
 - **Subscription gateways:** see [Subscription gateways](#subscription-gateways).
 - **Continue prompt:** see the message sent to the agent and replace it. **Reset to default** brings back the built-in one, which also asks the agent to resume its unfinished subagents.
 
@@ -75,8 +75,8 @@ Open **Settings → Plugins → Usage Auto Resume**; its settings are on the plu
 
 By default an agent that reaches Claude or Codex through a custom base URL (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, or a Codex `model_provider` with its own `base_url`) is treated as API billing and its resumes are canceled. If that URL is a local gateway you run in front of your own subscription (for example CLIProxyAPI), list it under **Settings → Subscription gateways**, one base URL per line.
 
-- Matching compares scheme, host and port only; a trailing slash or `/v1` does not matter, and `http://127.0.0.1:8317` and `http://127.0.0.1:8317/v1` are the same gateway.
-- An agent behind a listed gateway follows the limit notice, like an Antigravity agent: the plugin schedules the reset the notice states (for example `retry after 57m52s`) and, with no stated time, retries a bounded number of times. It never reads or sends the gateway's credentials, and its account and usage are not checked.
+- Matching compares scheme, host and port only; a trailing slash or `/v1` does not matter, and `http://127.0.0.1:8317` and `http://127.0.0.1:8317/v1` are the same gateway. `localhost`, `127.0.0.1` and `[::1]` with the same scheme and port count as one gateway. Only `scheme://host:port` is saved; any credentials, path or query you type are dropped.
+- An agent behind a listed gateway follows the limit notice, like an Antigravity agent: the plugin schedules the reset the notice states (for example `retry after 57m52s`) and, with no stated time, retries a bounded number of times (the same delays as other resumes whose usage windows are not used up). The plugin itself never reads or sends the gateway's credentials, and its account and usage are not checked (for Codex it asks `codex app-server` for the resolved provider config only).
 - The list is empty by default, which leaves every agent as before.
 - Gateway wording such as `This request would exceed your account's rate limit` counts as a renewable limit.
 

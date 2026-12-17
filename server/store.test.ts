@@ -46,3 +46,18 @@ test("a write announces a change and a no-op update does not", async () => {
   await store.update("a1", () => null);
   assert.equal(changes, 2);
 });
+
+test("a saved launch keeps only the origin of a gateway base URL, and a hand-edited one is cleaned", async () => {
+  const path = join(dir, "jobs.json");
+  const launch = { env: {}, authEnv: { ANTHROPIC_BASE_URL: true }, origins: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317" } };
+  await createJobStore(path).update("a1", () => ({ ...row("a1"), launch }));
+  assert.deepEqual((await createJobStore(path).list())[0]?.launch, launch);
+  await createJobStore(path).update("a2", () => ({ ...row("a2"), launch: { ...launch, origins: { ANTHROPIC_BASE_URL: "http://u:p@127.0.0.1:8317/v1?k=1", OPENAI_BASE_URL: "junk" } } }));
+  assert.deepEqual((await createJobStore(path).list()).find((job) => job.agentId === "a2")?.launch?.origins, { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317" });
+});
+
+test("the held mark of a start-off reservation survives a reload", async () => {
+  const path = join(dir, "jobs.json");
+  await createJobStore(path).update("a1", () => ({ ...row("a1"), enabled: false, held: true as const }));
+  assert.equal((await createJobStore(path).list())[0]?.held, true);
+});

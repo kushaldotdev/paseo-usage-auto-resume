@@ -229,7 +229,7 @@ function JobRow(props: {
   const bumpUnavailable = busy || !!bump.problem;
   // `left` is the time until the due time: compact on screen, in words for screen readers.
   const statusLine = (left: string) =>
-    busy ? "Continuing…" : on ? waitingLabel(job) ?? (job.kind === "overload" ? `Retry ${left}` : job.resetAt ? left : `${left} · reset unknown`) : "Skipped";
+    busy ? "Continuing…" : on ? waitingLabel(job) ?? (job.kind === "overload" ? `Retry ${left}` : job.resetAt ? left : `${left} · reset unknown`) : job.held ? "Waiting for you" : "Skipped";
   const status = statusLine(relativeLabel(job.dueAt, now));
   const resetSpoken = job.kind === "overload" ? "overload retry" : job.resetAt ? `limit resets at ${clockLabel(job.resetAt)}` : "reset time unknown, checks again";
   // Beside the other controls on wide layouts; on a phone it ends the title line instead, so

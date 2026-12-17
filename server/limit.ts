@@ -15,7 +15,7 @@ const LIMIT_PATTERNS = [
   /resource[_ ]exhausted/i,
   /too many requests/i,
   // Gateways (CLIProxyAPI) word a cooled-down pool this way, sometimes without a provider code.
-  /exceed your account(?:'|’)?s rate limit/i,
+  /request would exceed your account(?:'|’)?s rate limit/i,
 ];
 
 /** Context overflow and billing stops never renew on a clock, so they are not usage limits. */

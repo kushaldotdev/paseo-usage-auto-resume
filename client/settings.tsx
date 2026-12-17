@@ -117,7 +117,7 @@ function ProviderSwitches({ settings, host, theme, feedback }: { settings: Ready
         <SettingsCard>
           <SettingsSwitch
             label="Start new resumes switched off"
-            hint="A new reservation shows its time in the list, but waits until you switch it on"
+            hint="New limit resumes show their time but stay switched off, waiting for you. Switching one on sends at once. Overload retries are not affected."
             value={settings.values.startSwitchedOff}
             onValueChange={(startSwitchedOff) => {
               void feedback.run("start-off", { kind: "switch", label: "Start new resumes switched off", on: startSwitchedOff }, () =>

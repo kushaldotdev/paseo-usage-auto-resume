@@ -69,3 +69,12 @@ test("a Codex OPENAI_BASE_URL on a trusted gateway follows the notice", async ()
   );
   assert.equal(check.auth, "subscription");
 });
+
+test("a gateway listed as localhost matches an agent that reaches it as 127.0.0.1 or [::1]", async () => {
+  for (const url of ["http://127.0.0.1:8317", "http://[::1]:8317/v1"]) {
+    const check = await reader()(api(), agent("claude"), "claude", at, captureLaunch({ env: claudeEnv(url) }), "usage", undefined, ["http://localhost:8317"]);
+    assert.equal(check.auth, "subscription", url);
+  }
+  const other = await reader()(api(), agent("claude"), "claude", at, captureLaunch({ env: claudeEnv("http://127.0.0.1:9000") }), "usage", undefined, ["http://localhost:8317"]);
+  assert.equal(other.auth, "api");
+});

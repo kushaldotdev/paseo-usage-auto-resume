@@ -289,3 +289,8 @@ test("gateway cooldown wording is a renewable limit with its retry delay", () =>
 test("gateway wording does not override a billing exclusion", () => {
   assert.equal(detectLimitStop(failed("This request would exceed your account's rate limit: insufficient_quota billing"), [prompt], observedAt), null);
 });
+
+test("ordinary advice about an account's rate limit is not a limit stop", () => {
+  const text = "Add backoff so calls don't exceed your account's rate limit.";
+  assert.equal(detectLimitStop(completed, [prompt, { type: "assistant_message", text }], observedAt), null);
+});

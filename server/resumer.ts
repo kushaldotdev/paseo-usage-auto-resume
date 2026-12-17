@@ -561,6 +561,8 @@ export function createResumer(options: {
       // A turn holds the continue without reading usage; the tick tries again after it.
       if (gate === "wait") return { result: "busy" };
       if (gate !== "skip") return cancel({ ...gate, title });
+      // A reservation the start-off setting created stays listed for the user to switch on.
+      if (job.held) return { result: "busy" };
       // Switching it back on just now keeps it; the next tick sends it.
       const removed = await retire(job.agentId, (current) => same(current) && !current.enabled, { outcome: "skipped", detail: "turned off in Auto Resume" });
       return removed ? { result: "skipped" } : { result: "changed" };
@@ -835,6 +837,7 @@ export function createResumer(options: {
             resetAt: job.resetAt,
             dueAt: job.dueAt,
             enabled: job.enabled,
+            ...(job.held ? { held: true } : {}),
             sending: job.state === "sending",
             waiting: job.waiting,
             note: job.note,
@@ -891,6 +894,8 @@ export function createResumer(options: {
       log(`${enabled ? "turned on" : "turned off"} ${agentId}`);
       return switched(current!, enabled);
     });
+    // A reservation held past its time resumes at once when switched on, not at the next tick.
+    if (changed && enabled && paseo) await tick();
     return changed;
   }
 

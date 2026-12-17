@@ -120,6 +120,7 @@ export function replan(current: ResumeJob | null, stop: Stop): Replan {
     retries,
     state: "pending",
     enabled: kept?.enabled ?? !stop.startOff,
+    held: kept ? kept.held : stop.startOff || undefined,
     waiting: plan.kind === "check" ? plan.waiting : undefined,
     identity: kept?.identity ?? stop.identity,
     model: kept ? kept.model ?? stop.model : stop.model,
@@ -183,10 +184,16 @@ export function verified(current: ResumeJob, update: { identity?: string; launch
 }
 
 /** The user's own time, which turns the reservation on and survives a new plan while it is later. */
-export const rescheduled = (current: ResumeJob, dueAt: string): ResumeJob => ({ ...current, dueAt, enabled: true, userChosenTime: true });
+export const rescheduled = (current: ResumeJob, dueAt: string): ResumeJob => {
+  const { held: _held, ...rest } = current;
+  return { ...rest, dueAt, enabled: true, userChosenTime: true };
+};
 
 /** The switch alone. */
-export const switched = (current: ResumeJob, enabled: boolean): ResumeJob => ({ ...current, enabled });
+export const switched = (current: ResumeJob, enabled: boolean): ResumeJob => {
+  const { held, ...rest } = current;
+  return { ...rest, enabled, ...(!enabled && held ? { held } : {}) };
+};
 
 /** The extra instructions alone; blank removes them. */
 export const noted = (current: ResumeJob, note: string): ResumeJob => ({ ...current, note: note || undefined });

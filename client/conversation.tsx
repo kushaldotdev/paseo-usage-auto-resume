@@ -230,7 +230,7 @@ function PopoverBody({ children }: { children: ReactNode }) {
 
 /** The panel's state line; `left` is the time until the due time, compact on screen or in words for screen readers. */
 function stateLine(job: ScheduledJob, left: string): string {
-  return job.sending ? "Continuing…" : !job.enabled ? "Off" : waitingLabel(job) ?? `${job.kind === "overload" ? "Retries" : "Continues"} ${left}`;
+  return job.sending ? "Continuing…" : !job.enabled ? job.held ? "Waiting for you" : "Off" : waitingLabel(job) ?? `${job.kind === "overload" ? "Retries" : "Continues"} ${left}`;
 }
 
 /** Resume now asks once more in place: a sent continue cannot be taken back, and the delays sit right above. */
