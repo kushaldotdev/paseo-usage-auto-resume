@@ -278,3 +278,14 @@ test("OpenCode credit and model spend messages are not limit stops", () => {
     assert.equal(detectLimitStop(failed(message), [prompt], observedAt), null, message);
   }
 });
+
+test("gateway cooldown wording is a renewable limit with its retry delay", () => {
+  const cooling = "API Error: Request rejected (429) · All credentials for model claude-opus-5-5 are cooling down (last error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.) (retry after 57m52s)";
+  const plain = "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later. (retry after 58m40s)";
+  assert.equal(detectLimitStop(failed(cooling), [prompt], observedAt)?.resetAt?.getTime(), observedAt.getTime() + (57 * 60 + 52) * 1000);
+  assert.equal(detectLimitStop(failed(plain), [prompt], observedAt)?.resetAt?.getTime(), observedAt.getTime() + (58 * 60 + 40) * 1000);
+});
+
+test("gateway wording does not override a billing exclusion", () => {
+  assert.equal(detectLimitStop(failed("This request would exceed your account's rate limit: insufficient_quota billing"), [prompt], observedAt), null);
+});
