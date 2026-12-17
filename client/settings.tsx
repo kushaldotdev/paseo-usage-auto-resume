@@ -7,7 +7,7 @@ import { DEFAULT_CONTINUE_PROMPT } from "../shared/prompt";
 import { listProvidersRpc, listScheduledRpc, type DiscoveredProvider } from "../shared/rpc";
 import { isProviderOn, PROMPT_MAX_CHARS, providerSettings, ProviderSettingsSchema, resumeSettings, ResumeSettingsSchema, switchProvider, USAGE_SOURCES } from "../shared/settings";
 import { filled, outlined } from "./button-styles";
-import { charactersLeft, promptToSave, providerHint, sortProviders } from "./format";
+import { charactersLeft, gatewaysFromText, promptToSave, providerHint, sortProviders } from "./format";
 import { jobsQueryKey } from "./query-keys";
 import type { SaveFailure } from "./save-failure";
 import { accentText, bodyText, dangerText, headingText, inputText, mutedText } from "./text-styles";
@@ -113,6 +113,24 @@ function ProviderSwitches({ settings, host, theme, feedback }: { settings: Ready
         </SettingsCard>
         <SaveFailureNote failure={feedback.failureFor("background")} feedback={feedback} saving={settings.saving} colors={theme.colors} />
       </SettingsSection>
+      <SettingsSection title="New resumes">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Start new resumes switched off"
+            hint="A new reservation shows its time in the list, but waits until you switch it on"
+            value={settings.values.startSwitchedOff}
+            onValueChange={(startSwitchedOff) => {
+              void feedback.run("start-off", { kind: "switch", label: "Start new resumes switched off", on: startSwitchedOff }, () =>
+                settings.save({ ...settings.values, startSwitchedOff }, settings.revision)).then((saved) => {
+                if (saved) toast.show(`New resumes start ${startSwitchedOff ? "switched off" : "switched on"}`, { variant: "success" });
+              });
+            }}
+            disabled={settings.saving}
+          />
+        </SettingsCard>
+        <SaveFailureNote failure={feedback.failureFor("start-off")} feedback={feedback} saving={settings.saving} colors={theme.colors} />
+      </SettingsSection>
+      <GatewayEditor settings={settings} theme={theme} feedback={feedback} />
       {USAGE_SOURCES.map((cli) => {
         const rows = sortProviders(providers.data.filter((provider) => provider.cli === cli));
         if (rows.length === 0) return null;
@@ -138,6 +156,59 @@ function ProviderSwitches({ settings, host, theme, feedback }: { settings: Ready
         );
       })}
     </>
+  );
+}
+
+/** Gateways whose agents bill a subscription: one base URL per line. Typing keeps a draft through failed saves. */
+function GatewayEditor({ settings, theme, feedback }: { settings: ReadySettings; theme: Theme; feedback: SaveFeedback }) {
+  const toast = useToast();
+  const { colors } = theme;
+  const saved = settings.values.trustedGateways;
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? saved.join("\n");
+  const { urls, invalid } = gatewaysFromText(text);
+  const changed = urls.join("\n") !== saved.join("\n");
+  const canSave = changed && invalid.length === 0 && !settings.saving;
+  const save = () =>
+    void feedback.run("gateways", { kind: "named", name: "trusted gateways" }, () => settings.save({ ...settings.values, trustedGateways: urls }, settings.revision)).then((ok) => {
+      if (!ok) return;
+      setDraft(null);
+      toast.show("Trusted gateways saved", { variant: "success" });
+    });
+  return (
+    <SettingsSection title="Subscription gateways">
+      <SettingsCard>
+        <TextInput
+          accessibilityLabel="Trusted gateway URLs"
+          multiline
+          numberOfLines={3}
+          value={text}
+          onChangeText={setDraft}
+          editable={!settings.saving}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="http://127.0.0.1:8317"
+          placeholderTextColor={colors.foregroundMuted}
+          textAlignVertical="top"
+          style={{ ...inputText(colors), minHeight: 80, maxHeight: 200, paddingVertical: 12, paddingHorizontal: 16 }}
+        />
+        <View style={{ gap: 12, paddingVertical: 12, paddingHorizontal: 16 }}>
+          <Text accessibilityLiveRegion="polite" style={invalid.length ? dangerText(colors) : mutedText(colors)}>
+            {invalid.length ? `Not a URL: ${invalid.join(", ")}` : "One base URL per line. Agents reaching Claude or Codex through one of these follow the limit notice instead of being treated as API billing."}
+          </Text>
+          <SaveFailureNote failure={feedback.failureFor("gateways")} feedback={feedback} saving={settings.saving} colors={colors} />
+          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+            <Pressable
+              accessibilityRole="button" accessibilityLabel="Save gateways" accessibilityState={{ disabled: !canSave, busy: settings.saving }}
+              disabled={!canSave} onPress={save} style={({ pressed }) => filled(colors, pressed, !canSave)}
+            >
+              {settings.saving ? <ActivityIndicator size="small" color={colors.accentForeground} /> : null}
+              <Text style={accentText(colors)}>Save</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 

@@ -1,5 +1,6 @@
 import type { DiscoveredProvider, HistoryEntry, HistoryOutcome, HistoryReason, RescheduleResult, ResumeNowResult, ScheduledJob, SetNoteResult, Waiting } from "../shared/rpc";
 import { DEFAULT_CONTINUE_PROMPT } from "../shared/prompt";
+import { normalizeGatewayUrl } from "../shared/settings";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS, rescheduleWindow, wholeMinuteAtOrAfter } from "../shared/schedule";
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -431,6 +432,12 @@ export function bulkAction(jobs: readonly ScheduledJob[]): { enabled: boolean; l
 export function promptToSave(text: string): string | null {
   const trimmed = text.trim();
   return trimmed && trimmed !== DEFAULT_CONTINUE_PROMPT ? trimmed : null;
+}
+
+/** The typed gateway list: one URL per line (commas and spaces also separate), duplicates dropped, bad entries named. */
+export function gatewaysFromText(text: string): { urls: string[]; invalid: string[] } {
+  const entries = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+  return { urls: entries.filter((entry) => normalizeGatewayUrl(entry)), invalid: entries.filter((entry) => !normalizeGatewayUrl(entry)) };
 }
 
 /** "120 characters left" once a text is within a tenth of its limit; null before that. */

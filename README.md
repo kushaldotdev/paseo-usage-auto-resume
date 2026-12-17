@@ -67,7 +67,20 @@ Open **Settings → Plugins → Usage Auto Resume**; its settings are on the plu
 
 - **Providers:** turn resumes on or off for each provider, including profiles such as `claude-main` or `codex-sub`. Turning one off cancels its pending resumes.
 - **Resume background agents:** off by default. Turn it on to include agents Paseo hides from its lists and agents in background workspaces; turning it off cancels their pending resumes.
+- **Start new resumes switched off:** off by default. Turn it on and each new resume appears in the list with its time but stays switched off until you switch it on.
+- **Subscription gateways:** see [Subscription gateways](#subscription-gateways).
 - **Continue prompt:** see the message sent to the agent and replace it. **Reset to default** brings back the built-in one, which also asks the agent to resume its unfinished subagents.
+
+## Subscription gateways
+
+By default an agent that reaches Claude or Codex through a custom base URL (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, or a Codex `model_provider` with its own `base_url`) is treated as API billing and its resumes are canceled. If that URL is a local gateway you run in front of your own subscription (for example CLIProxyAPI), list it under **Settings → Subscription gateways**, one base URL per line.
+
+- Matching compares scheme, host and port only; a trailing slash or `/v1` does not matter, and `http://127.0.0.1:8317` and `http://127.0.0.1:8317/v1` are the same gateway.
+- An agent behind a listed gateway follows the limit notice, like an Antigravity agent: the plugin schedules the reset the notice states (for example `retry after 57m52s`) and, with no stated time, retries a bounded number of times. It never reads or sends the gateway's credentials, and its account and usage are not checked.
+- The list is empty by default, which leaves every agent as before.
+- Gateway wording such as `This request would exceed your account's rate limit` counts as a renewable limit.
+
+A check of the gateway's own remaining quota before sending is not implemented yet (TODO).
 
 ## Update
 

@@ -2,6 +2,17 @@
 
 All notable user-facing changes to Usage Auto Resume are documented in this file.
 
+## Unreleased
+
+### Added
+
+- Added **Subscription gateways** in settings: agents that reach Claude or Codex through a listed local gateway follow the limit notice instead of being canceled as API billing
+- Added **Start new resumes switched off**, so a new resume shows its time in the list and waits until you switch it on
+
+### Fixed
+
+- Fixed gateway wording such as `This request would exceed your account's rate limit` not being recognised as a usage limit
+
 ## 1.4.5 - 2026-12-13
 
 ### Changed

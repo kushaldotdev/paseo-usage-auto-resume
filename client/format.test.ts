@@ -17,6 +17,7 @@ import {
   noteRefusal,
   notePreview,
   placeLabel,
+  gatewaysFromText,
   promptToSave,
   providerHint,
   providerLabel,
@@ -483,4 +484,10 @@ test("overload labels identify retries while sending, disabled, and verification
   assert.equal(composerLabel({ ...row, enabled: false }, Date.parse(dueAt)), "Resume off");
   assert.equal(composerLabel({ ...row, sending: true }, Date.parse(dueAt)), "Resuming…");
   assert.equal(historyLabel({ kind: "overload", outcome: "continued", trigger: "manual" }), "Continued · after overload · Resume now");
+});
+
+test("the typed gateway list is split on lines, commas and spaces, deduplicated, and bad entries are named", () => {
+  assert.deepEqual(gatewaysFromText("http://127.0.0.1:8317\nhttp://127.0.0.1:8318/v1, http://127.0.0.1:8317"), { urls: ["http://127.0.0.1:8317", "http://127.0.0.1:8318/v1"], invalid: [] });
+  assert.deepEqual(gatewaysFromText("  \n"), { urls: [], invalid: [] });
+  assert.deepEqual(gatewaysFromText("localhost:8317\nhttp://ok:1"), { urls: ["http://ok:1"], invalid: ["localhost:8317"] });
 });
