@@ -34,7 +34,7 @@ export function installConversationControls(client: PluginClientContext, Content
       const entries = [
         ...jobs.map((job) => ({ agentId: job.agentId, workspaceId: job.workspaceId, label: composerLabel(job, Date.now()) })),
         ...agents.filter((agent) => !jobs.some((job) => job.agentId === agent.agentId))
-          .map((agent) => ({ agentId: agent.agentId, workspaceId: agent.workspaceId, label: idleLabel(agent.choice) })),
+          .map((agent) => ({ agentId: agent.agentId, workspaceId: agent.workspaceId, label: idleLabel(agent.choice, agent.startReason) })),
       ];
       for (const job of entries) {
         if (!job.workspaceId) continue;

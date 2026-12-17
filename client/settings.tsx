@@ -195,7 +195,7 @@ function RulesEditor({ settings, theme, feedback }: { settings: ReadySettings; t
         />
         <View style={{ gap: 12, paddingVertical: 12, paddingHorizontal: 16 }}>
           <Text accessibilityLiveRegion="polite" style={invalid.length ? dangerText(colors) : mutedText(colors)}>
-            {invalid.length ? `Not a rule (use label=value on|off): ${invalid.join("; ")}` : "One rule per line: agent labels that must all match, then on or off. The first matching rule decides how a new resume starts; a choice made for the thread comes first. Existing resumes keep their switch."}
+            {invalid.length ? `Not a rule (use label=value on|off): ${invalid.join("; ")}` : "One rule per line: agent labels that must all match, then on or off. The first matching rule decides how a new resume starts; a choice made for the thread comes first. Waiting resumes that follow a rule or the default update at once; one you switched or re-timed yourself keeps its switch."}
           </Text>
           <SaveFailureNote failure={feedback.failureFor("rules")} feedback={feedback} saving={settings.saving} colors={colors} />
           <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>

@@ -116,7 +116,21 @@ export const listAgentsRpc = defineRpc({
   name: "auto-resume.agents",
   input: z.object({}),
   /** Resumable agents (not archived, not subagents) with their own start choice, so each can get a composer button before it stops. */
-  output: z.object({ agents: z.array(z.object({ agentId: z.string(), workspaceId: z.string().nullable(), choice: ThreadChoiceSchema })) }),
+  output: z.object({ agents: z.array(z.object({ agentId: z.string(), workspaceId: z.string().nullable(), choice: ThreadChoiceSchema, startReason: z.string().optional() })) }),
+});
+
+export const OverviewRowSchema = z.object({
+  agentId: z.string(), workspaceId: z.string().nullable(), title: z.string().nullable(),
+  effort: z.string().optional(), lane: z.string().optional(),
+  choice: ThreadChoiceSchema, off: z.boolean(), reason: z.string(),
+});
+export type OverviewRowView = z.infer<typeof OverviewRowSchema>;
+
+export const overviewRpc = defineRpc({
+  name: "auto-resume.overview",
+  input: z.object({}),
+  /** "If the limit hits now": each live agent with the decision a new resume would start with. */
+  output: z.object({ agents: z.array(OverviewRowSchema) }),
 });
 
 export const setThreadChoiceRpc = defineRpc({

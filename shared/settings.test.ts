@@ -68,3 +68,9 @@ test("start decision: thread choice, then rule, then the global setting", () => 
   assert.deepEqual(startDecision(settings, { lane: "c" }, undefined), { off: true, reason: "default" });
   assert.deepEqual(startDecision({ startSwitchedOff: false, resumeRules: [] }, {}, "on"), { off: false, reason: "thread" });
 });
+
+test("rule labels and values match without regard to case", () => {
+  assert.equal(matchingRule([{ match: "Lane=B", state: "on" }], { lane: "b" })?.state, "on");
+  assert.equal(matchingRule([{ match: "lane=b", state: "on" }], { LANE: "B" })?.state, "on");
+  assert.equal(matchingRule([{ match: "lane=b", state: "on" }], { lane: "c" }), null);
+});

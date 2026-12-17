@@ -33,6 +33,7 @@ import {
   waitingLabel,
 } from "./format";
 import { Toggle } from "./toggle";
+import { OverviewSection } from "./overview";
 import { providerSettings } from "../shared/settings";
 import { TimeEditor } from "./time-editor";
 import { editorLocks, openEditor, type EditEvent, type EditSession } from "./edit-session";
@@ -697,6 +698,7 @@ export function AutoResumeScreen({ theme, host, layout, navigation }: PluginScre
       }
     >
       <AutoResumeAll theme={theme} styles={styles} />
+      <OverviewSection hostId={host.id} theme={theme} onOpen={openAgent} />
       {/* A failed refresh keeps the list it has, which may be out of date. */}
       {query.isError && query.data ? (
         <View style={styles.stale}>

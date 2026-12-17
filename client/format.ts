@@ -165,8 +165,10 @@ export function composerLabel(job: ScheduledJob, now: number): string {
 }
 
 /** The composer button of an agent with no reservation: its own start choice, or the plain name. */
-export function idleLabel(choice: "on" | "off" | "default"): string {
-  return choice === "default" ? "Auto Resume" : `Resume ${choice}`;
+export function idleLabel(choice: "on" | "off" | "default", reason?: string): string {
+  if (choice !== "default") return `Resume ${choice}`;
+  // With no choice of its own, the lane rule that will decide is shown.
+  return reason?.startsWith("rule: ") ? `Auto Resume: rule ${reason.slice(6)}` : "Auto Resume";
 }
 
 /** Why a reservation started on or off, as the list words it; null for rows older versions wrote. */
@@ -183,7 +185,7 @@ export function rulesFromText(text: string): { rules: ResumeRule[]; invalid: str
   const rules: ResumeRule[] = [], invalid: string[] = [];
   for (const line of text.split("\n").map((entry) => entry.trim()).filter(Boolean)) {
     const [match, state, ...extra] = line.split(/\s+/);
-    const parsed = ResumeRuleSchema.safeParse({ match, state });
+    const parsed = ResumeRuleSchema.safeParse({ match, state: state?.toLowerCase() });
     if (parsed.success && extra.length === 0) rules.push(parsed.data); else invalid.push(line);
   }
   return { rules, invalid };

@@ -134,7 +134,9 @@ export function matchingRule(rules: readonly ResumeRule[], labels: Readonly<Reco
   return rules.find((rule) => RULE_MATCH.test(rule.match) &&
     rule.match.split(",").every((pair) => {
       const at = pair.indexOf("=");
-      return labels?.[pair.slice(0, at)] === pair.slice(at + 1);
+      // Labels are lowercase in practice; case never makes a rule miss.
+      const key = pair.slice(0, at).toLowerCase(), value = pair.slice(at + 1).toLowerCase();
+      return Object.entries(labels ?? {}).some(([name, actual]) => name.toLowerCase() === key && actual.toLowerCase() === value);
     })) ?? null;
 }
 

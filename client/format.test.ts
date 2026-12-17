@@ -511,3 +511,10 @@ test("the button and the row say how a resume starts", () => {
   assert.deepEqual(["default", "on", "off"].map((choice) => idleLabel(choice as "on")), ["Auto Resume", "Resume on", "Resume off"]);
   assert.deepEqual(["thread", "rule: lane=b", "default", "manual", undefined].map(startReasonLabel), ["Set for this thread", "Rule lane=b", "Default", "Switched by you", null]);
 });
+
+test("typed rules accept ON and Off, and a rule names its layer on an idle button", () => {
+  assert.deepEqual(rulesFromText("lane=b ON\nlane=c Off").rules.map((rule) => rule.state), ["on", "off"]);
+  assert.equal(idleLabel("default", "rule: lane=b"), "Auto Resume: rule lane=b");
+  assert.equal(idleLabel("default", "default"), "Auto Resume");
+  assert.equal(idleLabel("off", "thread"), "Resume off");
+});

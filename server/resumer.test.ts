@@ -533,6 +533,70 @@ test("a manual switch is never undone by a settings change", async () => {
   assert.deepEqual([(await live.row("m1"))?.enabled, (await live.row("m1"))?.startReason], [false, "manual"]);
 });
 
+test("a global flip leaves overload retries and rows from before the feature alone", async () => {
+  const live = await liveStart({ o: {}, l: {}, d: {} }, { startSwitchedOff: false });
+  // An overload retry (a reason is set, so only its kind keeps it out) and a pre-upgrade row (no reason).
+  await store.update("o", (row) => ({ ...row!, kind: "overload" as const, overloadStep: 1 as const }));
+  await store.update("l", (row) => ({ ...row!, startReason: undefined }));
+  await live.change({ startSwitchedOff: true });
+  const rows = await Promise.all(["o", "l", "d"].map((id) => live.row(id)));
+  assert.deepEqual(rows.map((row) => [row?.enabled, row?.held]), [[true, undefined], [true, undefined], [false, true]]);
+});
+
+test("a thread set to Off gets no overload retry; rules and the global switch do not change it", async () => {
+  const run = async (id: string, thread: "off" | "on" | undefined, settings: Partial<ProviderSettings>) => {
+    const choices = createChoiceStore(join(dir, `choices-${id}.json`));
+    if (thread) await choices.set(id, thread);
+    const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, ...settings });
+    const fake = fakePaseo(new Map([[id, { provider: "codex", labels: { lane: "x" } } as Partial<PaseoAgent>]]), { readSettings, readResumeSettings: async () => labs });
+    const resumer = createResumer({ store, history, now: () => clock, readSettings, readResumeSettings: async () => labs, readSubscription: fake.readSubscription, choices });
+    await resumer.attach(fake.api);
+    await resumer.onTurnEnded(turnEnded(id, "codex", failed(CAPACITY)), fake.api);
+    return (await store.list()).find((job) => job.agentId === id);
+  };
+  assert.equal(await run("t1", "off", {}), undefined);
+  assert.equal((await run("t2", "on", {}))?.kind, "overload");
+  assert.equal((await run("t3", undefined, { startSwitchedOff: true, resumeRules: [{ match: "lane=x", state: "off" }] }))?.enabled, true);
+});
+
+test("choices of agents archived or gone are dropped when the plugin starts", async () => {
+  const choices = createChoiceStore(join(dir, "choices.json"));
+  for (const id of ["live", "archived", "gone"]) await choices.set(id, "off");
+  const fake = fakePaseo(new Map([["live", { provider: "claude" }], ["archived", { provider: "claude", archivedAt: "2026-10-06T01:00:00.000Z" }]] as Array<[string, Partial<PaseoAgent>]>));
+  const resumer = createResumer({ store, history, now: () => clock, readSubscription: fake.readSubscription, choices });
+  await resumer.attach(fake.api);
+  assert.deepEqual(Object.keys(await choices.all()), ["live"]);
+});
+
+test("the composer list has only live, resumable, non-subagent agents, with their choice and the deciding layer", async () => {
+  const choices = createChoiceStore(join(dir, "choices.json"));
+  await choices.set("normal", "off");
+  const agents = new Map<string, Partial<PaseoAgent>>([
+    ["normal", { provider: "claude", labels: { lane: "b" } }],
+    ["ruled", { provider: "claude", labels: { Lane: "B" } }],
+    ["sub", { provider: "claude", labels: SUBAGENT_LABEL }],
+    ["archived", { provider: "claude", archivedAt: "2026-10-06T01:00:00.000Z" }],
+    ["off", { provider: "codex" }],
+  ]);
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, disabledProviders: ["codex"], resumeRules: [{ match: "lane=b", state: "on" as const }] });
+  const fake = fakePaseo(agents, { readSettings });
+  const resumer = createResumer({ store, history, now: () => clock, readSettings, readSubscription: fake.readSubscription, choices });
+  await resumer.attach(fake.api);
+  const list = await resumer.listAgents(fake.api);
+  assert.deepEqual(list.map((a) => [a.agentId, a.choice, a.startReason]).sort(), [["normal", "off", "thread"], ["ruled", "default", "rule: lane=b"]]);
+});
+
+test("switching several held, overdue resumes on sends them at once", async () => {
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, startSwitchedOff: true });
+  const { api, sent, resumer } = await setup({ m1: { provider: "claude" }, m2: { provider: "claude" } }, { readSettings });
+  await resumer.onTurnEnded(turnEnded("m1", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
+  await resumer.onTurnEnded(turnEnded("m2", "claude", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), api);
+  clock = new Date("2026-10-06T08:00:00.000Z");
+  const jobs = await store.list();
+  await resumer.setAllEnabled(true, jobs.map((job) => ({ agentId: job.agentId, id: job.id, dueAt: job.dueAt })));
+  assert.deepEqual(sent.map((entry) => entry.agentId).sort(), ["m1", "m2"]);
+});
+
 test("archiving an agent clears its thread choice", async () => {
   const { resumer } = await startsFor({}, {}, "off");
   assert.equal(await resumer.threadChoice("m1"), "off");

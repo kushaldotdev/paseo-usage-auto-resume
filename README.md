@@ -85,6 +85,8 @@ Decide before an agent stops whether its resume starts on or off.
 
 An Off rule keeps its lane off while the global switch is On; an On rule keeps it on while the global switch is Off. Changing a rule or a thread choice also updates waiting resumes that follow it (or a lower layer), but never one you switched or re-timed by hand (`Switched by you`). Each resume in the list says why it started that way: `Set for this thread`, `Rule lane=b`, `Default` or `Switched by you`.
 
+**See it in one place.** Under the switch, **If the limit hits now** lists every running agent, and every idle one updated within 12 hours (archived agents and subagents are left out), with its `effort`/`lane` labels and what a limit now would do: On or Off and why (`thread`, `rule lane=b`, `default`). Each row opens the agent and has the same On / Off / Default thread choice. The Auto Resume row in the sidebar shows how many would resume (for example `3 on`) beside the global switch. On an agent with no resume yet, the composer button names the deciding layer when it is a rule (`Auto Resume: rule lane=b`). A thread set to **Off** also gets no overload retry. Rule labels and values match without regard to case. Only the 200 most recently updated agents are listed.
+
 Overnight example: set the global switch Off, add `lane=b on` and `lane=h on`; those two lanes resume by themselves and everything else waits. In the morning remove the two rules. Or leave the global switch On for all agents and add `lane=x off` for lanes that must wait.
 
 ## Subscription gateways

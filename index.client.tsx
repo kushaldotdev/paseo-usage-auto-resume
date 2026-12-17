@@ -1,4 +1,9 @@
-import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { useSettings, type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { providerSettings } from "./shared/settings";
+import { Toggle } from "./client/toggle";
+import { useOverview } from "./client/overview";
+import { countOn } from "./server/overview";
+import { Text, View } from "react-native";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { AutoResumeScreen } from "./client/screen";
 import { ProviderSettingsScreen } from "./client/settings";
@@ -8,9 +13,27 @@ import { ConversationControls } from "./client/conversation";
 // A stable ID, so saved `/plugin/usage-auto-resume/scheduled` links keep opening it.
 const SCREEN_ID = "scheduled";
 
-function AutoResumeItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
+/** The global switch in the row's right-hand slot: the same value as the screen's and the settings'. */
+function GlobalSwitch({ theme, hostId }: Pick<PluginSidebarItemProps, "theme"> & { hostId: string }) {
+  const settings = useSettings(providerSettings);
+  const overview = useOverview(hostId);
+  if (settings.status !== "ready") return null;
+  const on = overview.data ? countOn(overview.data) : null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      {on === null ? null : <Text accessibilityLabel={`${on} agents would resume`} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{on} on</Text>}
+      <Toggle
+      theme={theme} value={!settings.values.startSwitchedOff} disabled={settings.saving} accessibilityLabel="Auto-resume all agents"
+      onValueChange={(on) => void settings.save({ ...settings.values, startSwitchedOff: !on }, settings.revision).catch(() => undefined)}
+      />
+    </View>
+  );
+}
+
+function AutoResumeItem({ currentScreen, openScreen, theme, host }: PluginSidebarItemProps) {
   return (
     <SidebarRow
+      trailing={<GlobalSwitch theme={theme} hostId={host.id} />}
       icon="AlarmClock"
       active={currentScreen?.screenId === SCREEN_ID}
       onPress={() => openScreen({ screenId: SCREEN_ID })}

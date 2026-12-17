@@ -8,6 +8,7 @@ import { detectLimitStop } from "./limit";
 import type { HistoryRow, RescheduleResult, ResumeNowResult, ScheduledJob, SetNoteResult, Waiting } from "../shared/rpc";
 import type { HistoryStore } from "./history";
 import type { ChoiceStore } from "./choices";
+import { overviewOf } from "./overview";
 import type { JobStore, ResumeJob } from "./store";
 import { captureLaunch, captureTokens, createSubscriptionReader, subscriptionModel, unknownCheck, type LaunchContext, type LaunchTokens, type SubscriptionCheck, type SubscriptionReader } from "./subscription";
 import { RETRY_DELAYS_MS, rescheduleWindow } from "../shared/schedule";
@@ -328,6 +329,8 @@ export function createResumer(options: {
     if (isSubagent(agent) || agent.provider !== seen.provider) return;
     const { resetAt: stated, at: observedAt, overload } = seen;
     if (overload && !(await overloadRetry())) return;
+    // Off for this thread means the plugin does not continue it at all, overload retries included.
+    if (overload && (await choices?.get(agent.id)) === "off") return;
     const previous = (await store.list()).find((job) => job.agentId === agent.id);
     // A missed stop is planned unless a reservation is still waiting or being sent; after a sent
     // continue it counts as one more.
@@ -338,8 +341,8 @@ export function createResumer(options: {
     const { launch } = session;
     const at = now();
     // A notice or capacity failure supplies the schedule; bind identity without reading usage.
-    // Unreadable settings wait, as every later step does: the trusted gateways are unknown, so an
-    // agent behind one must not be taken for API billing.
+    // Unreadable settings drop this stop, as the read after the check does: the trusted gateways
+    // are unknown, so an agent behind one must not be taken for API billing.
     const earlier = await readSettings();
     if (!earlier) return;
     const check = await inspect(api, agent, source, at, session, stated || overload ? "identity" : "usage", trustedGatewaySet(earlier));
@@ -779,11 +782,24 @@ export function createResumer(options: {
   }
 
   /** Called from every hook; the first one after a start scans for missed stops and runs due jobs. */
+  /** A thread choice outlives its agent when the archive hook never ran: drop those of agents archived or gone. */
+  async function pruneChoices(api: ResumerApi): Promise<void> {
+    if (!choices) return;
+    const stale: string[] = [];
+    for (const agentId of Object.keys(await choices.all())) {
+      const loaded = await api.agents.ref(agentId).refresh().catch((error) => { throwIfConnectionClosed(error); return undefined; });
+      // An unreadable agent is kept; only a read that says it is archived or gone drops its choice.
+      if (loaded === undefined) continue;
+      if (loaded === null || loaded.agent.archivedAt) stale.push(agentId);
+    }
+    await choices.remove(stale);
+  }
+
   function attach(api: ResumerApi): Promise<void> {
     const first = paseo === null;
     paseo = api;
     if (!first) return Promise.resolve();
-    return reconcileProviders().then(reconcileOverload).then(() => scan(api))
+    return reconcileProviders().then(reconcileOverload).then(() => pruneChoices(api)).then(() => scan(api))
       .catch((error) => {
         // The daemon stopping mid-scan is expected; only a real failure is an error.
         if (isConnectionClosed(error)) log("startup scan stopped: the daemon connection closed");
@@ -948,6 +964,8 @@ export function createResumer(options: {
         return switched(current!, enabled);
       });
     }
+    // Held reservations switched on past their time resume at once, not at the next tick.
+    if (changed && enabled && paseo) await tick();
     return changed;
   }
 
@@ -1018,6 +1036,18 @@ export function createResumer(options: {
     listHistory,
     setEnabled,
     reapplyStart,
+    /** "If the limit hits now": which agents would resume, and why. */
+    overview: async (api: ResumerApi) => {
+      const settings = await readSettings();
+      if (!settings) return [];
+      const { config } = await api.config.get();
+      const [{ entries }, all] = await Promise.all([
+        api.agents.list({ filter: { includeBackground: settings.resumeBackground }, sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 200 } }),
+        choices?.all() ?? Promise.resolve({} as Record<string, "on" | "off">),
+      ]);
+      return overviewOf(entries.map((entry) => entry.agent), settings, all, now(),
+        (agent) => !isSubagent(agent as PaseoAgent) && isProviderOn((agent as PaseoAgent).provider, settings) && !!cliFor(config, (agent as PaseoAgent).provider));
+    },
     /** Agents that could stop at a limit, each with its own start choice, for the composer button. */
     listAgents: async (api: ResumerApi) => {
       const settings = await readSettings();
@@ -1027,9 +1057,11 @@ export function createResumer(options: {
         api.agents.list({ filter: { includeBackground: settings.resumeBackground }, sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 200 } }),
         choices?.all() ?? Promise.resolve({}),
       ]);
-      return entries.flatMap(({ agent }) =>
-        agent.archivedAt || isSubagent(agent) || !isProviderOn(agent.provider, settings) || !cliFor(config, agent.provider)
-          ? [] : [{ agentId: agent.id, workspaceId: agent.workspaceId ?? null, choice: (all as Record<string, "on" | "off">)[agent.id] ?? "default" as const }]);
+      return entries.flatMap(({ agent }) => {
+        if (agent.archivedAt || isSubagent(agent) || !isProviderOn(agent.provider, settings) || !cliFor(config, agent.provider)) return [];
+        const choice = (all as Record<string, "on" | "off">)[agent.id] ?? "default" as const;
+        return [{ agentId: agent.id, workspaceId: agent.workspaceId ?? null, choice, startReason: startDecision(settings, agent.labels, (all as Record<string, "on" | "off">)[agent.id]).reason }];
+      });
     },
     threadChoice: async (agentId: string) => ((await choices?.get(agentId)) ?? "default") as "on" | "off" | "default",
     setThreadChoice: async (agentId: string, choice: "on" | "off" | "default") => {

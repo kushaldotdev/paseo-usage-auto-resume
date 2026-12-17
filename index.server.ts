@@ -5,7 +5,7 @@ import { createHistoryStore } from "./server/history";
 import { discoverProviders } from "./server/providers";
 import { createResumer } from "./server/resumer";
 import { createJobStore } from "./server/store";
-import { changesSubscription, listHistoryRpc, listProvidersRpc, listScheduledRpc, rescheduleRpc, resumeNowRpc, setAllEnabledRpc, setEnabledRpc, setNoteRpc, listAgentsRpc, setThreadChoiceRpc, threadChoiceRpc } from "./shared/rpc";
+import { changesSubscription, listHistoryRpc, listProvidersRpc, listScheduledRpc, rescheduleRpc, resumeNowRpc, setAllEnabledRpc, setEnabledRpc, setNoteRpc, listAgentsRpc, overviewRpc, setThreadChoiceRpc, threadChoiceRpc } from "./shared/rpc";
 import { providerSettings, resumeSettings } from "./shared/settings";
 
 const TICK_MS = 30_000;
@@ -106,6 +106,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(listAgentsRpc, async (_input, { paseo }) => {
     void resumer.attach(paseo);
     return { agents: await resumer.listAgents(paseo) };
+  });
+  server.handle(overviewRpc, async (_input, { paseo }) => {
+    void resumer.attach(paseo);
+    return { agents: await resumer.overview(paseo) };
   });
   server.handle(threadChoiceRpc, async ({ agentId }) => ({ choice: await resumer.threadChoice(agentId) }));
   server.handle(setThreadChoiceRpc, async ({ agentId, choice }) => ({ choice: await resumer.setThreadChoice(agentId, choice) }));

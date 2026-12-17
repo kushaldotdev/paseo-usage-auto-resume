@@ -32,6 +32,15 @@ export function createChoiceStore(path = defaultChoicePath(), onChange?: () => v
     await rename(temp, path);
   };
   return {
+    /** Drops the choices of these agents. */
+    remove: (agentIds: readonly string[]): Promise<void> => serialize(async () => {
+      const choices = await read();
+      const gone = agentIds.filter((id) => id in choices);
+      if (!gone.length) return;
+      for (const id of gone) delete choices[id];
+      await write(choices);
+      onChange?.();
+    }),
     all: (): Promise<Record<string, ThreadChoice>> => serialize(read),
     get: (agentId: string): Promise<ThreadChoice | undefined> => serialize(async () => (await read())[agentId]),
     /** `undefined` removes the choice. */
