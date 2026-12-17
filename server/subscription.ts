@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginSessionOpenRequest } from "@getpaseo/plugin/server";
 import type { PaseoAgent, PaseoApi } from "./paseo-types";
-import type { UsageSource } from "../shared/settings";
+import { normalizeGatewayUrl, type UsageSource } from "../shared/settings";
 import { providerLaunch } from "./usage";
 import { createClaudeCredentialReader, type ClaudeCredentialReader } from "./claude-credentials";
 import { CLI_STOP_GRACE_MS, cliHome, runCli, spawnCli, stopProcessTree } from "./cli-launch";
@@ -24,6 +24,8 @@ const SAFE_ENV = [
   "HOME", "USERPROFILE", "USER", "PATH", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
   "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
 ];
+/** Base URL variables whose origin (never a path or credentials) is kept, so a trusted gateway is recognised after a restart. */
+const BASE_URLS = ["ANTHROPIC_BASE_URL", "OPENAI_BASE_URL"] as const;
 /** Stands in for a credential whose value is unavailable; it cannot authenticate. */
 const PLACEHOLDER = "<present>";
 /** Codex auth methods that name an access token rather than a saved ChatGPT login. */
@@ -33,6 +35,8 @@ const ACCESS_TOKEN_METHODS = ["personalAccessToken", "agentIdentity"];
 export interface LaunchContext {
   env: Record<string, string>;
   authEnv: Record<string, boolean>;
+  /** Scheme, host and port of each base URL the session had; not secret, and stripped of any userinfo. */
+  origins?: Record<string, string>;
   /** A one-way fingerprint of each automation token the session had, so a restart can recognize it. */
   fingerprints?: Record<string, string>;
 }
@@ -47,7 +51,7 @@ export interface SubscriptionCheck {
 }
 export type SubscriptionReader = (
   api: Pick<PaseoApi, "config">, agent: PaseoAgent, source: UsageSource, at: Date, launch?: LaunchContext,
-  mode?: "identity" | "usage", tokens?: LaunchTokens,
+  mode?: "identity" | "usage", tokens?: LaunchTokens, gateways?: readonly string[],
 ) => Promise<SubscriptionCheck>;
 
 export const subscriptionModel = (agent: PaseoAgent): string | undefined =>
@@ -69,9 +73,14 @@ export const fingerprint = (name: string, value: string): string => hash("usage-
 
 export function captureLaunch(request: Pick<PluginSessionOpenRequest, "env">): LaunchContext {
   const tokens = captureTokens(request);
+  const origins = Object.fromEntries(BASE_URLS.flatMap((key) => {
+    const origin = request.env[key] ? normalizeGatewayUrl(request.env[key]!) : null;
+    return origin ? [[key, origin]] : [];
+  }));
   return {
     env: Object.fromEntries(SAFE_ENV.flatMap((key) => request.env[key] === undefined ? [] : [[key, request.env[key]!]])),
     authEnv: Object.fromEntries(AUTH_ENV.flatMap((key) => request.env[key] === undefined ? [] : [[key, !!request.env[key]]])),
+    ...Object.keys(origins).length ? { origins } : {},
     ...Object.keys(tokens).length
       ? { fingerprints: Object.fromEntries(Object.entries(tokens).map(([key, value]) => [key, fingerprint(key, value)])) } : {},
   };
@@ -90,7 +99,7 @@ export function captureTokens(request: Pick<PluginSessionOpenRequest, "env">): R
 function applyLaunch(base: NodeJS.ProcessEnv, launch: LaunchContext | undefined, tokens: LaunchTokens | undefined): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...base, ...launch?.env };
   for (const [key, present] of Object.entries(launch?.authEnv ?? {})) {
-    env[key] = present ? PLACEHOLDER : "";
+    env[key] = present ? launch?.origins?.[key] ?? PLACEHOLDER : "";
     const expected = present ? launch?.fingerprints?.[key] : undefined;
     if (!expected) continue;
     const value = [tokens?.[key], base[key]].find((candidate) => candidate && fingerprint(key, candidate) === expected);
@@ -127,7 +136,7 @@ export function createSubscriptionReader(deps: {
     return record(body);
   };
 
-  return async (api, agent, source, at, launch, mode = "usage", tokens) => {
+  return async (api, agent, source, at, launch, mode = "usage", tokens, gateways = []) => {
     let verifiedIdentity: string | undefined;
     try {
       const { config } = await api.config.get();
@@ -161,11 +170,30 @@ export function createSubscriptionReader(deps: {
       if (command.length !== 1) return unknownCheck();
       const binary = command[0]!;
 
+      /**
+       * A trusted gateway fronts a subscription, so its agent follows the limit notice. No
+       * credential is read or sent; the gateway and model name the reservation's identity.
+       */
+      const viaGateway = (url: string | undefined): SubscriptionCheck | null => {
+        const origin = url ? normalizeGatewayUrl(url) : null;
+        return origin && gateways.includes(origin)
+          ? { auth: "subscription", status: "ready", identity: hash(source, origin, model ?? null) } : null;
+      };
+
       if (source === "codex") {
+        const trustedEnv = viaGateway(env.OPENAI_BASE_URL);
+        if (trustedEnv) return trustedEnv;
         // Codex's app-server reports the credential it uses; only the base URL is invisible to it.
         if (env.OPENAI_BASE_URL) return apiCheck;
         if (env.CODEX_ACCESS_TOKEN === PLACEHOLDER) return unknownCheck();
         const snapshot = await codex(binary, [], options);
+        if (gateways.length) {
+          // A custom provider (`model_provider = "cpa"`) carries its own base URL in the resolved config.
+          const config = record(record(snapshot.config).config);
+          const name = string(config.model_provider) ?? "openai";
+          const trusted = viaGateway(string(record(record(config.model_providers)[name]).base_url));
+          if (trusted) return trusted;
+        }
         const method = record(snapshot.authStatus).authMethod;
         if (method === "apikey") return apiCheck;
         if (method !== "chatgpt" && !ACCESS_TOKEN_METHODS.includes(method as string)) return unknownCheck();
@@ -200,6 +228,8 @@ export function createSubscriptionReader(deps: {
         return codexUsage(usage, verifiedIdentity, model);
       }
 
+      const trustedClaude = viaGateway(env.ANTHROPIC_BASE_URL);
+      if (trustedClaude) return trustedClaude;
       // auth status cannot tell a gateway token from a setup token, and omits the base URL.
       if (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL) return apiCheck;
       const status = record(JSON.parse(await run(binary, ["auth", "status", "--json"], { ...options, timeoutMs: TIMEOUT, maxBytes: 2_000_000 })));

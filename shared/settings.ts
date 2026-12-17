@@ -9,6 +9,10 @@ export const ProviderSettingsSchema = z.object({
   disabledProviders: z.array(z.string().min(1)).default([]),
   /** Resume agents Paseo treats as background: a background agent, or an agent in a background workspace. */
   resumeBackground: z.boolean().default(false),
+  /** Base URLs of local gateways that front a subscription; their agents follow the limit notice. */
+  trustedGateways: z.array(z.string().trim().min(1)).default([]),
+  /** Create each new reservation switched off, so it shows its time but waits for the user. */
+  startSwitchedOff: z.boolean().default(false),
 });
 
 export type ProviderSettings = z.output<typeof ProviderSettingsSchema>;
@@ -39,6 +43,25 @@ export const providerSettings = defineSettings({
     return DEFAULT_PROVIDER_SETTINGS;
   },
 });
+
+/**
+ * A gateway's identity for comparison: scheme, host and port. A trailing slash, a path such as
+ * `/v1`, a query and credentials do not count. Null for anything that is not an http(s) URL.
+ */
+export function normalizeGatewayUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The normalised trusted gateways; entries that are not URLs are dropped. */
+export function trustedGatewaySet(settings: Pick<ProviderSettings, "trustedGateways">): string[] {
+  return [...new Set(settings.trustedGateways.flatMap((entry) => normalizeGatewayUrl(entry) ?? []))];
+}
 
 export function isProviderOn(provider: string, settings: ProviderSettings): boolean {
   return !settings.disabledProviders.includes(provider);

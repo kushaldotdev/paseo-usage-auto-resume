@@ -20,9 +20,17 @@ test("every provider is on until it is turned off", () => {
 test("background agents stay off by default, including in files saved before the switch", () => {
   assert.equal(DEFAULT_PROVIDER_SETTINGS.resumeBackground, false);
   // A version 2 file written before the switch lacks the key and reads with the default.
-  assert.deepEqual(ProviderSettingsSchema.parse({ disabledProviders: ["codex"] }), { disabledProviders: ["codex"], resumeBackground: false });
+  assert.deepEqual(ProviderSettingsSchema.parse({ disabledProviders: ["codex"] }), { disabledProviders: ["codex"], resumeBackground: false, trustedGateways: [], startSwitchedOff: false });
   assert.equal(providerSettings.version, 2, "a stored version 2 file without the key needs no migration");
   assert.equal(ProviderSettingsSchema.safeParse({ disabledProviders: [], resumeBackground: "yes" }).success, false);
+});
+
+test("gateway settings default to none and to switched on, including in older files", () => {
+  assert.deepEqual(DEFAULT_PROVIDER_SETTINGS.trustedGateways, []);
+  assert.equal(DEFAULT_PROVIDER_SETTINGS.startSwitchedOff, false);
+  assert.deepEqual(ProviderSettingsSchema.parse({ disabledProviders: [], resumeBackground: true }).trustedGateways, []);
+  assert.equal(ProviderSettingsSchema.safeParse({ trustedGateways: [""] }).success, false);
+  assert.equal(ProviderSettingsSchema.safeParse({ startSwitchedOff: "yes" }).success, false);
 });
 
 test("a damaged provider list cannot be stored", () => {
