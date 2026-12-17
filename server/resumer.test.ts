@@ -9,6 +9,7 @@ import type { PluginHookEvents, PluginTurnOutcome } from "@getpaseo/plugin/serve
 import { CONTINUE_PROMPT, createResumer, type ResumerApi } from "./resumer";
 import { createJobStore, type JobStore } from "./store";
 import { createChoiceStore } from "./choices";
+import { countOn } from "../shared/overview";
 import { pinOf } from "./test-pins";
 import { createHistoryStore, type HistoryStore } from "./history";
 import { DEFAULT_PROVIDER_SETTINGS, DEFAULT_RESUME_SETTINGS, type ProviderSettings, type ResumeSettings } from "../shared/settings";
@@ -408,6 +409,7 @@ test("a held reservation stays listed past its time, then sends at once when swi
   assert.equal((await resumer.listScheduled(api))[0]?.held, true);
   assert.deepEqual(sent, []);
   await resumer.setEnabled("m1", await pinOf(store, "m1", row!.dueAt), true);
+  await resumer.idle();
   assert.deepEqual(sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
 });
 
@@ -594,7 +596,48 @@ test("switching several held, overdue resumes on sends them at once", async () =
   clock = new Date("2026-10-06T08:00:00.000Z");
   const jobs = await store.list();
   await resumer.setAllEnabled(true, jobs.map((job) => ({ agentId: job.agentId, id: job.id, dueAt: job.dueAt })));
+  await resumer.idle();
   assert.deepEqual(sent.map((entry) => entry.agentId).sort(), ["m1", "m2"]);
+});
+
+test("setting a thread to Off cancels an overload retry that is already waiting", async () => {
+  const choices = createChoiceStore(join(dir, "choices.json"));
+  const fake = fakePaseo(new Map([["m1", { provider: "codex" } as Partial<PaseoAgent>]]), { readResumeSettings: async () => labs });
+  const resumer = createResumer({ store, history, now: () => clock, readResumeSettings: async () => labs, readSubscription: fake.readSubscription, choices });
+  await resumer.attach(fake.api);
+  await resumer.onTurnEnded(turnEnded("m1", "codex", failed(CAPACITY)), fake.api);
+  assert.equal((await store.list())[0]?.kind, "overload");
+  await resumer.setThreadChoice("m1", "off");
+  advance(60 * MINUTE);
+  await resumer.tick();
+  assert.deepEqual(fake.sent, []);
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual(await recorded(), ["m1 canceled/thread_off"]);
+});
+
+test("a choice survives the startup prune when its agent cannot be read", async () => {
+  const choices = createChoiceStore(join(dir, "choices.json"));
+  await choices.set("m1", "off");
+  const fake = fakePaseo(new Map([["m1", { provider: "claude" } as Partial<PaseoAgent>]]), { refreshError: new Error("hiccup") });
+  const resumer = createResumer({ store, history, now: () => clock, readSubscription: fake.readSubscription, choices });
+  await resumer.attach(fake.api).catch(() => undefined);
+  assert.equal(await choices.get("m1"), "off");
+});
+
+test("the overview leaves out subagents, providers that are off, and background agents while those are off", async () => {
+  const agents = new Map<string, Partial<PaseoAgent>>([
+    ["normal", { provider: "claude", status: "idle" }],
+    ["sub", { provider: "claude", status: "idle", labels: SUBAGENT_LABEL }],
+    ["off", { provider: "codex", status: "idle" }],
+    ["bg", { provider: "claude", status: "idle", background: true }],
+  ]);
+  const readSettings = async () => ({ ...DEFAULT_PROVIDER_SETTINGS, disabledProviders: ["codex"] });
+  const fake = fakePaseo(agents, { readSettings });
+  const resumer = createResumer({ store, history, now: () => new Date("2026-10-06T03:00:00.000Z"), readSettings, readSubscription: fake.readSubscription });
+  await resumer.attach(fake.api);
+  const rows = await resumer.overview(fake.api);
+  assert.deepEqual(rows.map((row) => row.agentId), ["normal"]);
+  assert.equal(countOn(rows), 1);
 });
 
 test("archiving an agent clears its thread choice", async () => {
@@ -2355,6 +2398,7 @@ test("a job turned back on before its time still continues", async () => {
   await resumer.setEnabled("a1", await pinOf(store, "a1", dueAt), true);
   await resumer.setAllEnabled(false, [{ agentId: "a1", ...(await pinOf(store, "a1", dueAt)) }]);
   await resumer.setAllEnabled(true, [{ agentId: "a1", ...(await pinOf(store, "a1", dueAt)) }]);
+  await resumer.idle();
   assert.deepEqual(await recorded(), [], "toggles are not results");
   advance(3 * 60 * MINUTE);
   await resumer.tick();

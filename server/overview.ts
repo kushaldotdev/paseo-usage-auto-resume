@@ -54,4 +54,3 @@ export function overviewOf(
   });
 }
 
-export const countOn = (rows: readonly Pick<OverviewRow, "off">[]): number => rows.filter((row) => !row.off).length;

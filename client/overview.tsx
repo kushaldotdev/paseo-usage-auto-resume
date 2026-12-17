@@ -38,6 +38,7 @@ export function OverviewSection({ hostId, theme, onOpen }: { hostId: string; the
   return (
     <View style={{ gap: 8 }} testID="resume-overview">
       <Text accessibilityRole="header" style={headingText(colors)}>If the limit hits now</Text>
+      <Text style={mutedText(colors)}>Agents billed by API key are not resumed, and neither are background agents while those are off.</Text>
       {!rows ? (
         <Text style={mutedText(colors)}>{query.isError ? "Couldn’t load the agents." : "Loading…"}</Text>
       ) : rows.length === 0 ? (

@@ -2,8 +2,9 @@ import { useSettings, type PluginClientContext, type PluginSidebarItemProps } fr
 import { providerSettings } from "./shared/settings";
 import { Toggle } from "./client/toggle";
 import { useOverview } from "./client/overview";
-import { countOn } from "./server/overview";
+import { countOn } from "./shared/overview";
 import { Text, View } from "react-native";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 import { AutoResumeScreen } from "./client/screen";
 import { ProviderSettingsScreen } from "./client/settings";
@@ -17,6 +18,7 @@ const SCREEN_ID = "scheduled";
 function GlobalSwitch({ theme, hostId }: Pick<PluginSidebarItemProps, "theme"> & { hostId: string }) {
   const settings = useSettings(providerSettings);
   const overview = useOverview(hostId);
+  const toast = useToast();
   if (settings.status !== "ready") return null;
   const on = overview.data ? countOn(overview.data) : null;
   return (
@@ -24,7 +26,7 @@ function GlobalSwitch({ theme, hostId }: Pick<PluginSidebarItemProps, "theme"> &
       {on === null ? null : <Text accessibilityLabel={`${on} agents would resume`} style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>{on} on</Text>}
       <Toggle
       theme={theme} value={!settings.values.startSwitchedOff} disabled={settings.saving} accessibilityLabel="Auto-resume all agents"
-      onValueChange={(on) => void settings.save({ ...settings.values, startSwitchedOff: !on }, settings.revision).catch(() => undefined)}
+      onValueChange={(on) => void settings.save({ ...settings.values, startSwitchedOff: !on }, settings.revision).catch(() => toast.error("Could not save the switch."))}
       />
     </View>
   );

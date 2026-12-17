@@ -578,6 +578,8 @@ export function createResumer(options: {
     };
     const labsGate = async (title: string | null): Promise<Delivery | null> => {
       if (job.kind !== "overload") return null;
+      // Off for a thread means the plugin never continues it, so a retry already waiting goes too.
+      if ((await choices?.get(job.agentId)) === "off") return cancel({ ...canceled("thread_off", "turned off for this thread"), title });
       const on = await overloadRetry();
       if (on === null) return { result: "unavailable" };
       return on ? null : cancel({ ...canceled("overload_off", "overload retry turned off"), title });
@@ -908,6 +910,16 @@ export function createResumer(options: {
     });
   }
 
+  /** Work started by a switch that its answer does not wait for; `idle` waits for it (tests, shutdown). */
+  const background = new Set<Promise<unknown>>();
+  function later(work: Promise<unknown>): void {
+    const run = work.catch((error) => {
+      if (!isConnectionClosed(error)) console.error("[usage-auto-resume] resume after a switch failed", String(error));
+    }).finally(() => background.delete(run));
+    background.add(run);
+  }
+  const idle = async (): Promise<void> => { while (background.size) await Promise.all([...background]); };
+
   /**
    * Applies the current settings and thread choices to pending reservations that still follow
    * them (reason thread, rule or default), so a change reaches lanes already waiting. A row the
@@ -945,8 +957,8 @@ export function createResumer(options: {
       log(`${enabled ? "turned on" : "turned off"} ${agentId}`);
       return switched(current!, enabled);
     });
-    // A reservation held past its time resumes at once when switched on, not at the next tick.
-    if (changed && enabled && paseo) await tick();
+    // A reservation held past its time resumes at once when switched on, not at the next tick; the switch answers first.
+    if (changed && enabled && paseo) later(tick());
     return changed;
   }
 
@@ -965,7 +977,7 @@ export function createResumer(options: {
       });
     }
     // Held reservations switched on past their time resume at once, not at the next tick.
-    if (changed && enabled && paseo) await tick();
+    if (changed && enabled && paseo) later(tick());
     return changed;
   }
 
@@ -1035,6 +1047,7 @@ export function createResumer(options: {
     listScheduled,
     listHistory,
     setEnabled,
+    idle,
     reapplyStart,
     /** "If the limit hits now": which agents would resume, and why. */
     overview: async (api: ResumerApi) => {
@@ -1045,8 +1058,12 @@ export function createResumer(options: {
         api.agents.list({ filter: { includeBackground: settings.resumeBackground }, sort: [{ key: "updated_at", direction: "desc" }], page: { limit: 200 } }),
         choices?.all() ?? Promise.resolve({} as Record<string, "on" | "off">),
       ]);
-      return overviewOf(entries.map((entry) => entry.agent), settings, all, now(),
-        (agent) => !isSubagent(agent as PaseoAgent) && isProviderOn((agent as PaseoAgent).provider, settings) && !!cliFor(config, (agent as PaseoAgent).provider));
+      const live = entries.map((entry) => entry.agent);
+      // A background agent is not resumed unless that is switched on, so it is not previewed as On.
+      const hidden = new Set<string>();
+      if (!settings.resumeBackground) for (const agent of live) if (await isBackground(api, agent)) hidden.add(agent.id);
+      return overviewOf(live, settings, all, now(),
+        (agent) => !hidden.has(agent.id) && !isSubagent(agent as PaseoAgent) && isProviderOn((agent as PaseoAgent).provider, settings) && !!cliFor(config, (agent as PaseoAgent).provider));
     },
     /** Agents that could stop at a limit, each with its own start choice, for the composer button. */
     listAgents: async (api: ResumerApi) => {
