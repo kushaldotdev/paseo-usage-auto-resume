@@ -384,6 +384,58 @@ test("a gateway reservation is still delivered after a restart, from its saved l
   assert.deepEqual(fake.sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
 });
 
+/** Real subscription reader and real settings reader; only the temp home and project say where the gateway is. */
+async function settingsGatewaySetup(url: string, t: { after: (fn: () => Promise<void>) => void }) {
+  const root = await mkdtemp(join(tmpdir(), "claude-gateway-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = join(root, "home"), project = join(root, "project");
+  await mkdir(join(home, ".claude"), { recursive: true });
+  await writeFile(join(home, ".claude", "settings.json"), JSON.stringify({ env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: "settings-token" } }));
+  const refuse = async () => { throw new Error("no probe, network or credential read may run"); };
+  const readSubscription = createSubscriptionReader({ run: refuse, fetch: refuse as never, codex: refuse, readClaudeCredentials: refuse as never });
+  const options = { claudeAliasEnv: { HOME: home, CLAUDE_CONFIG_DIR: "", ANTHROPIC_BASE_URL: "", ANTHROPIC_AUTH_TOKEN: "" } };
+  const agents = new Map([["m1", { provider: "claude-main", cwd: project } as Partial<PaseoAgent>]]);
+  return { readSubscription, fake: fakePaseo(agents, options) };
+}
+
+for (const [label, notice] of [["with a reset time", CLAUDE_LIMIT], ["without a reset time", "You've hit your limit"]] as const) {
+  test(`a gateway found only in Claude's settings schedules and delivers once (${label})`, async (t) => {
+    const { readSubscription, fake } = await settingsGatewaySetup("http://127.0.0.1:8317", t);
+    const path = join(dir, "settings-gateway.json");
+    const make = () => createResumer({ store: createJobStore(path), history, now: () => clock, readSettings: gatewaySettings, readSubscription });
+    const first = make();
+    await first.attach(fake.api);
+    await first.onTurnEnded(turnEnded("m1", "claude-main", { kind: "completed" }, claudeNotice(notice)), fake.api);
+    const [job] = await createJobStore(path).list();
+    assert.ok(job, "a reservation exists");
+    assert.notEqual(job.waiting, "auth");
+    assert.ok(job.identity);
+    // Discovering again changes nothing.
+    await first.attach(fake.api);
+    const [again] = await createJobStore(path).list();
+    assert.deepEqual([again?.id, again?.identity, again?.dueAt], [job.id, job.identity, job.dueAt]);
+    // A new process delivers it exactly once at the due time.
+    const restarted = make();
+    await restarted.attach(fake.api);
+    clock = new Date(job.dueAt);
+    await restarted.tick();
+    await restarted.tick();
+    assert.deepEqual(fake.sent, [{ agentId: "m1", text: CONTINUE_PROMPT }]);
+  });
+}
+
+test("an untrusted gateway in Claude's settings is declined", async (t) => {
+  const { readSubscription, fake } = await settingsGatewaySetup("http://127.0.0.1:9001", t);
+  const resumer = createResumer({ store, history, now: () => clock, readSettings: gatewaySettings, readSubscription });
+  await resumer.attach(fake.api);
+  await resumer.onTurnEnded(turnEnded("m1", "claude-main", { kind: "completed" }, claudeNotice(CLAUDE_LIMIT)), fake.api);
+  const jobs = await store.list();
+  assert.ok(jobs.every((job) => job.state !== "pending"), "no pending reservation");
+  clock = new Date("2026-10-06T08:00:00.000Z");
+  await resumer.tick();
+  assert.deepEqual(fake.sent, []);
+});
+
 test("a stop is dropped, with no account check, while the provider settings cannot be read", async () => {
   let checks = 0;
   const readSubscription: SubscriptionReader = async () => { checks++; return { auth: "subscription", status: "ready", identity: "x" }; };
