@@ -76,7 +76,7 @@ async function harness(t: TestContext, source: UsageSource, plan: string) {
       }),
     },
   } as unknown as ResumerApi;
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     readClaudeCredentials: createClaudeCredentialReader({ platform: "linux" }),
     codex: async (_command, _args, options) => {
       state.probes++;
@@ -305,7 +305,7 @@ for (const source of ["codex", "claude", "antigravity"] as const) {
 for (const [source, keys] of API_ROUTES) for (const key of keys) {
   test(`${source} synthetic: ${key} excludes subscription resume before any probe`, async () => {
     const fail = async (): Promise<never> => { throw new Error("probe must not run"); };
-    const read = createSubscriptionReader({ run: fail, codex: fail, fetch: fail });
+    const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: fail, codex: fail, fetch: fail });
     const api = { config: { get: async () => ({ config: { providers: {} } }) } } as unknown as ResumerApi;
     const check = await read(api, { provider: source, cwd: "/tmp" } as PaseoAgent, source, new Date(START), captureLaunch({ env: { [key]: "fixture" } }));
     assert.deepEqual(check, { auth: "api", status: "unknown" });

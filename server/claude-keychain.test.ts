@@ -36,7 +36,7 @@ test("a macOS Claude subscription reaches account and usage verification", async
         ? { account: { uuid: "fixture-account", email: "fixture@example.invalid" }, organization: { uuid: "fixture-org" } }
         : { five_hour: { utilization: 10, resets_at: "2026-10-20T05:00:00Z" } }),
     };
-    const result = await createSubscriptionReader(options)(api, agent, "claude", NOW);
+    const result = await createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, ...options })(api, agent, "claude", NOW);
     assert.equal(result.auth, "subscription");
     assert.equal(result.status, "ready");
     assert.ok(result.identity);
@@ -66,7 +66,7 @@ for (const plan of ["pro", "max", "team"]) for (const window of ["five", "week"]
     // A stale fallback file must not shadow the valid selected Keychain record.
     await writeFile(join(home, ".credentials.json"), '{"claudeAiOauth":{"accessToken":"stale-file","expiresAt":1}}');
     let ready = false, reads = 0;
-    const read = createSubscriptionReader({
+    const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
       readClaudeCredentials: createClaudeCredentialReader({ platform: "darwin", runSecurity: async (args) => {
         assert.equal(args.at(-1), service);
         return keychainRecord;
@@ -116,7 +116,7 @@ for (const failure of ["locked", "missing", "denied", "timeout", "malformed", "e
     const home = await mkdtemp(join(tmpdir(), "claude-keychain-failure-"));
     t.after(() => rm(home, { recursive: true, force: true }));
     let requests = 0;
-    const read = createSubscriptionReader({
+    const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
       readClaudeCredentials: createClaudeCredentialReader({ platform: "darwin", readFile: async () => { throw new Error("no same-profile fallback"); },
         runSecurity: async () => {
           if (["locked", "missing", "denied", "timeout"].includes(failure)) throw new Error(failure);
@@ -159,7 +159,7 @@ test("macOS: a locked Keychain can use the matching profile's fallback file", as
   const file = join(home, ".credentials.json");
   const saved = JSON.stringify({ claudeAiOauth: { accessToken: "fallback-fixture", expiresAt: NOW.getTime() + 3_600_000 } });
   await writeFile(file, saved);
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     readClaudeCredentials: createClaudeCredentialReader({ platform: "darwin", runSecurity: async () => { throw new Error("locked"); } }),
     run: async () => JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty",
       subscriptionType: "team", orgId: "fixture-org", email: "fixture@example.invalid" }),

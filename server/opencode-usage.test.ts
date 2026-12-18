@@ -727,7 +727,7 @@ test("the subscription reader sends OpenCode agents to the OpenCode reader with 
   data.session(SESSION);
   data.message(SESSION, "idle", 10, LIVE_FREE_IDLE);
   const f = fakes();
-  const read = createSubscriptionReader({ run: f.run, fetch: f.fetch as typeof fetch });
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: f.run, fetch: f.fetch as typeof fetch });
   const api = { config: { get: async () => ({ config: { providers: {} } }) } } as unknown as Pick<PaseoApi, "config">;
   const agent = { id: "a", provider: "opencode", cwd: "/tmp", model: FREE_MODEL,
     runtimeInfo: { provider: "opencode", sessionId: SESSION, model: FREE_MODEL } } as unknown as PaseoAgent;
@@ -774,7 +774,7 @@ async function scenario(
   } as unknown as ResumerApi;
   const f = fakes(() => state.body);
   const fetchImpl = customFetch ?? ((url: string, options?: RequestInit) => f.fetch(url, options));
-  const read = createSubscriptionReader({ run: f.run, fetch: (async (url: string, options?: RequestInit) => { state.fetches++; return fetchImpl(url, options); }) as typeof fetch });
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: f.run, fetch: (async (url: string, options?: RequestInit) => { state.fetches++; return fetchImpl(url, options); }) as typeof fetch });
   const storePath = join(dir, "jobs.json");
   const store = createJobStore(storePath);
   const resumer = createResumer({ store: createJobStore(storePath), now: () => clock, readSubscription: read });

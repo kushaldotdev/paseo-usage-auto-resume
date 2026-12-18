@@ -57,10 +57,10 @@ function exhaustedReset(check: SubscriptionCheck, at: Date): Date | null {
 type UsageHold =
   | { kind: "ready" }
   | { kind: "used_up"; renews: Date | null }
-  | { kind: "unverified"; waiting: Waiting };
+  | { kind: "unverified"; waiting: Waiting; gateway?: string };
 
 function usageHold(check: SubscriptionCheck, at: Date): UsageHold {
-  if (check.auth !== "subscription") return { kind: "unverified", waiting: "auth" };
+  if (check.auth !== "subscription") return { kind: "unverified", waiting: "auth", ...check.gateway ? { gateway: check.gateway } : {} };
   if (check.status === "limited") return { kind: "used_up", renews: exhaustedReset(check, at) };
   if (check.status !== "ready") return { kind: "unverified", waiting: "usage" };
   return { kind: "ready" };
@@ -74,7 +74,7 @@ function planFor(check: SubscriptionCheck, at: Date): Plan {
   const hold = usageHold(check, at);
   switch (hold.kind) {
     case "unverified":
-      return { kind: "check", waiting: hold.waiting };
+      return { kind: "check", waiting: hold.waiting, ...hold.gateway ? { gateway: hold.gateway } : {} };
     case "used_up":
       return hold.renews ? { kind: "reset", resetAt: hold.renews } : { kind: "check", waiting: "usage" };
     case "ready":
@@ -547,8 +547,9 @@ export function createResumer(options: {
     const renewsAt = renewalFor(hold, stated);
     if (hold.kind === "ready" && !renewsAt) return false;
     const waiting = hold.kind === "unverified" ? hold.waiting : "usage";
+    const gateway = hold.kind === "unverified" ? hold.gateway : undefined;
     await store.update(job.agentId, (current) => current && isSameJob(current, job) && current.enabled
-      ? postponed(current, { renewsAt, waiting, identity: check.identity, at, usedUp: hold.kind === "used_up", launch: verifiedLaunch(check, launch) }) : undefined);
+      ? postponed(current, { renewsAt, waiting, gateway, identity: check.identity, at, usedUp: hold.kind === "used_up", launch: verifiedLaunch(check, launch) }) : undefined);
     return true;
   }
 
@@ -865,6 +866,7 @@ export function createResumer(options: {
             ...(job.startReason ? { startReason: job.startReason } : {}),
             sending: job.state === "sending",
             waiting: job.waiting,
+            ...job.gateway ? { gateway: job.gateway } : {},
             note: job.note,
             // The stored flag is authoritative; a row written before it existed reads the agent.
             background: job.background ?? (loaded ? await isBackground(api, loaded.agent) : false),

@@ -40,6 +40,8 @@ const JobSchema = z.object({
   retries: z.number().int().nonnegative().default(0),
   // Earlier versions waited for "credits" recovery; those jobs now wait on their usage windows.
   waiting: z.enum(["auth", "usage"]).optional().catch((context) => context.value === "credits" ? "usage" : undefined),
+  /** Origin of an untrusted Claude gateway found while the account could not be verified. */
+  gateway: z.string().optional(),
   identity: z.string().optional(),
   /** Pin the selected model even when account verification is initially unavailable. */
   model: z.string().optional(),

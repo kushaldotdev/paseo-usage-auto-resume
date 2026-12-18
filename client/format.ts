@@ -139,6 +139,13 @@ export function summaryLabels(jobs: readonly ScheduledJob[]): { title: string; d
   return { title, detail: [next, skippedLabel].filter(Boolean).join(" · ") };
 }
 
+/** What a held account check still needs, naming the gateway Claude was found using when there is one. */
+export function waitingHint(job: Pick<ScheduledJob, "waiting" | "gateway" | "provider">): string | null {
+  if (job.waiting !== "auth") return null;
+  if (job.gateway) return `Claude uses ${job.gateway}, which is not a trusted gateway. Add it under Trusted gateways in Settings.`;
+  return job.provider === "claude" ? "No gateway address was found in Claude's settings. If it uses a proxy, set ANTHROPIC_BASE_URL in its settings env and trust it in Settings." : null;
+}
+
 export function waitingLabel(job: ScheduledJob): string | null {
   switch (job.waiting) {
     case "auth": return "Waiting for account verification";

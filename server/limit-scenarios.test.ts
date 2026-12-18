@@ -124,7 +124,7 @@ async function scenario(t: TestContext, profile: Profile, limit: "five" | "week"
       create: () => { throw new Error("must never create a replacement agent"); },
     },
   } as unknown as ResumerApi;
-  const readSubscription = createSubscriptionReader({
+  const readSubscription = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     readClaudeCredentials: createClaudeCredentialReader({ platform: "darwin", runSecurity: async (args) => {
       keychainReads++;
       const suffix = createHash("sha256").update(home.normalize("NFC")).digest("hex").slice(0, 8);

@@ -2646,7 +2646,7 @@ test("Antigravity limit without a reset in the notice retries the continue in 15
 
 test("Antigravity continues at the notice's reset without spawning agy", async () => {
   let spawns = 0;
-  const readSubscription = createSubscriptionReader({ run: async () => { spawns++; throw new Error("must not spawn agy"); } });
+  const readSubscription = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: async () => { spawns++; throw new Error("must not spawn agy"); } });
   const { api, sent, resumer } = await setup({ g1: { provider: "antigravity" } }, { readSubscription });
   await resumer.onTurnEnded(turnEnded("g1", "antigravity", failed(ANTIGRAVITY_LIMIT)), api);
   const [job] = await store.list();
@@ -3373,7 +3373,7 @@ test("Business raw response goes through auth, exact-model reset, persisted rest
   const home = join(dir, "codex");
   await signIn(home, "auth.json", { auth_mode: "chatgpt", tokens: { access_token: "private-access-token", account_id: "business-workspace" } });
   let available = false;
-  const readSubscription = createSubscriptionReader({
+  const readSubscription = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     codex: async () => ({ account: { account: { type: "chatgpt" } }, config: { config: { model_provider: "openai" } }, authStatus: { authMethod: "chatgpt" } }),
     fetch: async () => new Response(JSON.stringify({
       account_id: "business-workspace", rate_limit_reached_type: { type: "workspace_member_credits_depleted" },

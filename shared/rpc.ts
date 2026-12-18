@@ -42,6 +42,8 @@ export const ScheduledJobSchema = z.object({
   sending: z.boolean(),
   /** This row's time is a status check, not a promised continue. */
   waiting: WaitingSchema.optional(),
+  /** With `waiting: "auth"`: the untrusted gateway origin Claude was found using. */
+  gateway: z.string().optional(),
   /** The user's extra instruction sent after the continue prompt; older servers never send it. */
   note: z.string().optional(),
   /** Paseo treats the agent as background: its own flag or its workspace's. */

@@ -29,7 +29,7 @@ export function pinned(current: ResumeJob | null, pin: Pin): "pending" | "sendin
 export const isSameJob = (left: ResumeJob | null, right: ResumeJob) =>
   left !== null && left.id === right.id && left.state === right.state && left.dueAt === right.dueAt &&
   left.resetAt === right.resetAt && left.identity === right.identity && left.model === right.model &&
-  left.kind === right.kind && left.overloadStep === right.overloadStep && left.retries === right.retries && left.waiting === right.waiting &&
+  left.kind === right.kind && left.overloadStep === right.overloadStep && left.retries === right.retries && left.waiting === right.waiting && left.gateway === right.gateway &&
   left.baseline === right.baseline && left.stoppedAt === right.stoppedAt;
 
 const UNKNOWN_RECHECK_MS = 15 * 60_000;
@@ -47,7 +47,7 @@ export function dueFor(resetAt: Date | null, now: Date): string {
 export type Plan =
   | { kind: "reset"; resetAt: Date }
   | { kind: "retry" }
-  | { kind: "check"; waiting: Waiting };
+  | { kind: "check"; waiting: Waiting; gateway?: string };
 
 /** A limit stop to plan a reservation for, with what was read about the agent and its account. */
 export interface Stop {
@@ -125,6 +125,7 @@ export function replan(current: ResumeJob | null, stop: Stop): Replan {
     held: kept ? kept.held : stop.startOff || undefined,
     startReason: kept ? kept.startReason : stop.startReason,
     waiting: plan.kind === "check" ? plan.waiting : undefined,
+    gateway: plan.kind === "check" ? plan.gateway : undefined,
     identity: kept?.identity ?? stop.identity,
     model: kept ? kept.model ?? stop.model : stop.model,
     launch: stop.launch,
@@ -161,13 +162,14 @@ const unchanged = (stored: ResumeJob, job: ResumeJob) =>
  * A due reservation that usage holds, moved to when it renews or can be checked again. The time
  * is no longer the user's; a renewal starts the retry sequence over.
  */
-export function postponed(current: ResumeJob, hold: { renewsAt: Date | null; waiting?: Waiting; identity?: string; at: Date; usedUp?: boolean; launch?: ResumeJob["launch"] }): ResumeJob {
+export function postponed(current: ResumeJob, hold: { renewsAt: Date | null; waiting?: Waiting; gateway?: string; identity?: string; at: Date; usedUp?: boolean; launch?: ResumeJob["launch"] }): ResumeJob {
   return {
     ...current,
     ...(hold.usedUp && current.kind === "overload" ? { kind: undefined, overloadStep: undefined } : {}),
     resetAt: hold.renewsAt ? hold.renewsAt.toISOString() : current.resetAt,
     dueAt: dueFor(hold.renewsAt, hold.at),
     waiting: hold.renewsAt ? undefined : hold.waiting,
+    gateway: hold.renewsAt ? undefined : hold.gateway,
     identity: current.identity ?? hold.identity,
     launch: hold.launch ?? current.launch,
     retries: hold.renewsAt || hold.usedUp && current.kind === "overload" ? 0 : current.retries,
@@ -216,7 +218,7 @@ export const noted = (current: ResumeJob, note: string): ResumeJob => ({ ...curr
 
 /** Claimed for sending: a crash from here on drops it rather than sending twice. */
 export const claimed = (current: ResumeJob, identity?: string, launch?: ResumeJob["launch"]): ResumeJob =>
-  ({ ...current, identity, launch: launch ?? current.launch, waiting: undefined, state: "sending" });
+  ({ ...current, identity, launch: launch ?? current.launch, waiting: undefined, gateway: undefined, state: "sending" });
 
 /** Sent: the record stays until a turn finishes; what the user set for this continue is gone with it. */
 export const sent = (current: ResumeJob): ResumeJob => ({ ...current, state: "sent", note: undefined, userChosenTime: undefined });

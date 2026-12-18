@@ -10,6 +10,7 @@ import { CLI_STOP_GRACE_MS, cliHome, runCli, spawnCli, stopProcessTree } from ".
 import { createOpenCodeUsageReader } from "./opencode-usage";
 import { isExhausted, type QuotaWindow } from "./quota";
 import { throwIfConnectionClosed } from "./connection";
+import { readClaudeBaseUrl } from "./claude-settings";
 
 const TIMEOUT = 15_000;
 /** Subscription credentials for unattended runs; probes use their values, which are never saved. */
@@ -48,6 +49,8 @@ export interface SubscriptionCheck {
   /** Account/organization and model scope, hashed; independent of rotating access tokens. */
   identity?: string;
   windows?: QuotaWindow[];
+  /** Origin of a Claude base URL found but not trusted, so the row can name it. */
+  gateway?: string;
 }
 export type SubscriptionReader = (
   api: Pick<PaseoApi, "config">, agent: PaseoAgent, source: UsageSource, at: Date, launch?: LaunchContext,
@@ -114,11 +117,14 @@ export function createSubscriptionReader(deps: {
   codex?: (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => Promise<CodexSnapshot>;
   fetch?: typeof fetch;
   readClaudeCredentials?: ClaudeCredentialReader;
+  /** Claude's gateway from its settings files; tests inject it so the real files are never read. */
+  readClaudeBaseUrl?: typeof readClaudeBaseUrl;
 } = {}): SubscriptionReader {
   const run = deps.run ?? runCli;
   const fetchApi = deps.fetch ?? fetch;
   const codex = deps.codex ?? codexSnapshot;
   const readClaudeCredentials = deps.readClaudeCredentials ?? createClaudeCredentialReader();
+  const claudeBaseUrl = deps.readClaudeBaseUrl ?? readClaudeBaseUrl;
   const readOpenCodeUsage = createOpenCodeUsageReader({ fetch: deps.fetch });
 
   /** A status and body, for an endpoint whose refusal carries meaning. */
@@ -228,10 +234,16 @@ export function createSubscriptionReader(deps: {
         return codexUsage(usage, verifiedIdentity, model);
       }
 
-      const trustedClaude = viaGateway(env.ANTHROPIC_BASE_URL);
+      // Claude Code reads its gateway from its settings files when no environment sets one; the
+      // proxy of a session opened before this plugin loaded lives there too.
+      const baseUrl = env.ANTHROPIC_BASE_URL || await claudeBaseUrl(agent.cwd, env);
+      const trustedClaude = viaGateway(baseUrl);
       if (trustedClaude) return trustedClaude;
       // auth status cannot tell a gateway token from a setup token, and omits the base URL.
-      if (env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_BASE_URL) return apiCheck;
+      if (env.ANTHROPIC_AUTH_TOKEN || baseUrl) {
+        const origin = baseUrl ? normalizeGatewayUrl(baseUrl) : null;
+        return origin ? { ...apiCheck, gateway: origin } : apiCheck;
+      }
       const status = record(JSON.parse(await run(binary, ["auth", "status", "--json"], { ...options, timeoutMs: TIMEOUT, maxBytes: 2_000_000 })));
       if (status.apiProvider === "firstParty" && status.authMethod === "oauth_token") {
         // A setup token outranks a saved login, so only its own value is ever checked.

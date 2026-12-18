@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { HistoryReasonSchema, type DiscoveredProvider, type HistoryOutcome, type HistoryReason, type ResumeNowResult, type ScheduledJob } from "../shared/rpc";
 import { DEFAULT_CONTINUE_PROMPT } from "../shared/prompt";
 import {
+  waitingHint,
   bulkAction,
   charactersLeft,
   composerLabel,
@@ -518,4 +519,11 @@ test("typed rules accept ON and Off, and a rule names its layer on an idle butto
   assert.equal(idleLabel("default", "rule: lane=b"), "Auto Resume: rule lane=b");
   assert.equal(idleLabel("default", "default"), "Auto Resume");
   assert.equal(idleLabel("off", "thread"), "Resume off");
+});
+
+test("an unverified Claude row says whether a gateway was found", () => {
+  assert.match(waitingHint({ waiting: "auth", provider: "claude", gateway: "http://127.0.0.1:9001" })!, /http:\/\/127\.0\.0\.1:9001.*not a trusted gateway/);
+  assert.match(waitingHint({ waiting: "auth", provider: "claude" })!, /No gateway address was found/);
+  assert.equal(waitingHint({ waiting: "auth", provider: "codex" }), null);
+  assert.equal(waitingHint({ waiting: "usage", provider: "claude" }), null);
 });

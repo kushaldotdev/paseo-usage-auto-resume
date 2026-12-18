@@ -82,7 +82,7 @@ test("persisted launch context contains only paths and presence flags, never key
 
 test("custom wrappers and explicit API environments are never probed as subscriptions", async () => {
   let probes = 0;
-  const read = createSubscriptionReader({ run: async () => { probes++; throw new Error("must not execute"); } });
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: async () => { probes++; throw new Error("must not execute"); } });
   assert.equal((await read(api({ claude: { command: ["wrapper", "claude"] } }), agent("claude"), "claude", at, captureLaunch({ env: {} }))).auth, "unknown");
   const launch = captureLaunch({ env: { ANTHROPIC_AUTH_TOKEN: "gateway" } });
   assert.equal((await read(api(), agent("claude"), "claude", at, launch)).auth, "api");
@@ -92,7 +92,7 @@ test("custom wrappers and explicit API environments are never probed as subscrip
 test("Claude API keys and cloud switches are judged from auth status, which an unreadable report leaves unknown", async () => {
   let report: Record<string, unknown> | null = { loggedIn: true, authMethod: "api_key", apiProvider: "firstParty" };
   const envs: NodeJS.ProcessEnv[] = [];
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     run: async (_command, _args, options) => { envs.push(options.env); if (!report) throw new Error("unreadable"); return JSON.stringify(report); },
     fetch: async () => { throw new Error("an API route never reads subscription endpoints"); },
   });
@@ -108,7 +108,7 @@ test("Claude API keys and cloud switches are judged from auth status, which an u
 
 test("saved ChatGPT auth cannot override the resolved Codex API provider", async () => {
   let fetches = 0;
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     codex: async () => ({ account: { account: { type: "chatgpt" } }, config: { config: { model_provider: "custom-api" } }, authStatus: { authMethod: "chatgpt" } }),
     fetch: async () => { fetches++; throw new Error("must not fetch subscription"); },
   });
@@ -123,7 +123,7 @@ test("read-only Codex status and usage bind workspace/model identity without ref
   try {
     let fetches = 0;
     let payload: Record<string, unknown> = { ...baseUsage, model_usage: { [model]: { available: false, available_at: until } } };
-    const read = createSubscriptionReader({
+    const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
       codex: async () => ({ account: { account: { type: "chatgpt" } }, config: { config: { model_provider: "openai" } }, authStatus: { authMethod: "chatgpt" } }),
       fetch: async (url, options) => {
         fetches++;
@@ -157,7 +157,7 @@ test("an uncaptured session is checked as the daemon and provider configuration 
   await writeFile(join(home, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "test-token", account_id: "business-workspace" } }));
   const saved = process.env.ANTHROPIC_API_KEY;
   try {
-    const read = createSubscriptionReader({
+    const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
       codex: async () => ({ account: { account: { type: "chatgpt" } }, config: { config: { model_provider: "openai" } }, authStatus: { authMethod: "chatgpt" } }),
       fetch: async () => response({ ...baseUsage, model_usage: { [model]: { available: false, available_at: until } } }),
       // Like Claude, an API key the CLI is launched with is what auth status reports.
@@ -177,7 +177,7 @@ test("an uncaptured session is checked as the daemon and provider configuration 
 
 test("Antigravity never probes agy and returns subscription ready unless an API route env is set", async () => {
   let spawns = 0;
-  const read = createSubscriptionReader({ run: async () => { spawns++; throw new Error("must not spawn agy"); } });
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: async () => { spawns++; throw new Error("must not spawn agy"); } });
   const configured = { config: { get: async () => ({ config: { providers: { antigravity: { command: ["/opt/agy", "acp"] } } } }) } } as unknown as Parameters<typeof read>[0];
   assert.deepEqual(await read(configured, agent("antigravity", "gemini-pro"), "antigravity", at, captureLaunch({ env: {} }), "identity"), { auth: "subscription", status: "ready" });
   assert.deepEqual(await read(configured, agent("antigravity", "gemini-pro"), "antigravity", at, captureLaunch({ env: {} }), "usage"), { auth: "subscription", status: "ready" });
@@ -192,7 +192,7 @@ test("Codex's login is read from the home it reports, before the inferred one", 
   await writeFile(join(inferred, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "other-token", account_id: "other-workspace" } }));
   try {
     const tokens: string[] = [];
-    const read = createSubscriptionReader({
+    const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
       codex: async () => ({ account: { account: { type: "chatgpt" } }, config: { config: { model_provider: "openai" } }, home: reported, authStatus: { authMethod: "chatgpt" } }),
       fetch: async (_url, options) => {
         tokens.push((options?.headers as Record<string, string>).Authorization);
@@ -210,7 +210,7 @@ test("Codex's login is read from the home it reports, before the inferred one", 
 
 test("Claude credentials are looked up where the CLI reports its configuration", async () => {
   const seen: Array<string | undefined> = [];
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     run: async () => JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max",
       orgId: "org-a", email: "me@example.invalid", configDirectory: "C:\\Users\\me\\.claude" }),
     readClaudeCredentials: async (_env, configDirectory) => { seen.push(configDirectory); return null; },
@@ -228,7 +228,7 @@ const setupStatus = JSON.stringify({ loggedIn: true, authMethod: "oauth_token", 
 
 function setupTokenReader(answer: (url: string) => Response | Promise<Response>) {
   const calls: Array<{ url: string; authorization: string }> = [];
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     run: async () => setupStatus,
     readClaudeCredentials: async () => { throw new Error("a setup token never reads a saved login"); },
     fetch: async (url, options) => {
@@ -314,7 +314,7 @@ const rateLimits = (overrides: Record<string, unknown> = {}) => ({
 
 function accessTokenReader(snapshot: () => Record<string, unknown>) {
   const envs: NodeJS.ProcessEnv[] = [];
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     codex: async (_command, _args, options) => {
       envs.push(options.env);
       return { account: accountRead(), config: { config: { model_provider: "openai" } }, authStatus: { authMethod: "personalAccessToken", authToken: null }, rateLimits: rateLimits(), ...snapshot() };
@@ -393,7 +393,7 @@ for (const [label, snapshot] of [
 test("Codex's own auth status decides the route; CODEX_API_KEY, which its app-server ignores, does not", async () => {
   let authStatus: unknown = { authMethod: "apikey", authToken: null };
   let probes = 0;
-  const read = createSubscriptionReader({
+  const read = createSubscriptionReader({ readClaudeBaseUrl: async () => undefined,
     codex: async () => { probes++; return { account: { account: { type: "chatgpt", planType: "plus" } }, config: { config: { model_provider: "openai" } }, authStatus }; },
     fetch: async () => { throw new Error("must not fetch"); },
   });

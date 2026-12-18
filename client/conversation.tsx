@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { listScheduledRpc, rescheduleRpc, resumeNowRpc, setEnabledRpc, setThreadChoiceRpc, threadChoiceRpc, type ScheduledJob } from "../shared/rpc";
-import { byDueAt, clockLabel, dayLabel, delayChoices, notePreview, RESUME_NOW_UNFINISHED, refusalLabel, relativeLabel, relativeSpoken, resumeNowToast, SCHEDULE_CHANGED, startReasonLabel, waitingLabel } from "./format";
+import { byDueAt, clockLabel, dayLabel, delayChoices, notePreview, RESUME_NOW_UNFINISHED, refusalLabel, relativeLabel, relativeSpoken, resumeNowToast, SCHEDULE_CHANGED, startReasonLabel, waitingHint, waitingLabel } from "./format";
 import { editorLocks, openEditor } from "./edit-session";
 import { NoteEditor } from "./note-editor";
 import { SpokenText } from "./spoken-text";
@@ -164,6 +164,7 @@ function AgentControls({ agentId, theme, host, layout, close }: PluginButtonCont
                   Next check {relativeLabel(job.dueAt, now)}
                 </SpokenText>
               ) : null}
+              {waitingHint(job) ? <Text style={muted}>{waitingHint(job)}</Text> : null}
               {startReasonLabel(job.startReason) ? <Text style={muted}>Started {job.enabled ? "on" : "off"}: {startReasonLabel(job.startReason)}</Text> : null}
               <View style={{ flexDirection: "row", gap: 6, marginTop: 6 }}>
                 {delayChoices(job, now).map((choice) => {

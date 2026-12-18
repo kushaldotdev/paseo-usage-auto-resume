@@ -6,6 +6,7 @@ All notable user-facing changes to Usage Auto Resume are documented in this file
 
 ### Added
 
+- Claude's gateway is also read from its settings files (`env.ANTHROPIC_BASE_URL` in the project's `.claude/settings.local.json`, `.claude/settings.json`, then `~/.claude/settings.json`) when the launch has none; only that one field is read. A row that cannot be verified says which gateway was found and is not trusted, or that none was found
 - Added **Subscription gateways** in settings: agents that reach Claude or Codex through a listed local gateway follow the limit notice instead of being canceled as API billing
 - Added **Start new resumes switched off**, so a new limit resume shows its time in the list, stays listed past it, and continues at once when you switch it on
 

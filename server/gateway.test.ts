@@ -9,7 +9,7 @@ const agent = (provider: string, model = "claude-opus-5-5") => ({ id: "a", provi
 const api = (providers: Record<string, unknown> = {}) => ({ config: { get: async () => ({ config: { providers } }) } }) as unknown as Pick<PaseoApi, "config">;
 const refuse = async () => { throw new Error("no probe, credential read or network call is allowed for a gateway agent"); };
 const reader = (extra: Parameters<typeof createSubscriptionReader>[0] = {}) =>
-  createSubscriptionReader({ run: refuse, fetch: refuse as never, ...extra });
+  createSubscriptionReader({ readClaudeBaseUrl: async () => undefined, run: refuse, fetch: refuse as never, ...extra });
 const claudeEnv = (url: string) => ({ ANTHROPIC_BASE_URL: url, ANTHROPIC_AUTH_TOKEN: "secret-gateway-token" });
 
 test("a Claude agent on a trusted gateway follows the notice, with no credential read", async () => {
